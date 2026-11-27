@@ -5,15 +5,16 @@ import { commandLabels } from './farm-production-view';
 
 type Session = { id: string; type: string; source: 'phone'|'server'; created_at: string; status: string };
 type Observation = {uid: string; vid: string; username: string|null; role: string; region: string|null};
-type Batch = {seq:number; target_count:number; sent_at:string|null; ended_at:string|null; created_at:string;
+type Batch = {control_count:number; task_status:string|null; seq:number; target_count:number; sent_at:string|null; ended_at:string|null; created_at:string;
     error:string|null; observations:Observation[]|null; known_count:number|null };
 type Detail = Session & { batches?:Batch[]; totals?:{batches:number;answered:number;known:number}; reason?:string|null; started_at?: string|null; received_at?: string|null; finished_at?: string|null;
     error?: string|null; error_code?: string|null; summary?: string|null; observations?: Observation[];
     facts?: Record<string,string|number|boolean>; cursor_position?: number; total?: number|null; written?: number; rejected?: number };
-type Snapshot = { active_geo_run?:string|null; sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
+export type GeoControl = { run_id:string; state:string; revision:number };
+type Snapshot = { geo_control:GeoControl|null; active_geo_run?:string|null; sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
 const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев',
     PING:'Проверка связи', GET_DEVICE_STATUS:'Статус устройства', EXECUTE_TEST_TASK:'Тест выполнения', UI_TEST_SCENARIO:'Тест интерфейса', COLLECT_TEST_DATA:'Сбор тестовых данных' };
-const states: Record<string,string> = { queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
+const states: Record<string,string> = { pausing:'Ждём последний ответ', paused:'На паузе', queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
     succeeded:'Завершено', completed:'Завершено', failed:'Ошибка', blocked:'Остановлено', cancelled:'Отменено', expired:'Истекло время' };
 const fields: Record<string,string> = { pong:'Ответ на проверку связи',agent_version:'Сборка Farm',model:'Модель',android_version:'Android',
     duration_ms:'Задано, мс',elapsed_ms:'Выполнено за, мс',record_count:'Записей',status:'Состояние',completed:'Выполнено',
@@ -73,19 +74,19 @@ function GeoRunLog({run,before,page}: {run:Detail;before:number|null;page:(id:st
         {batches.map(b=><section className="pf-batch-log" key={b.seq}>
             <h3>Партия {b.seq}</h3>
             <ol className="pf-events">
-                <li><Check size={15}/><span>{b.sent_at?'Передали телефону':'В очереди'} · авторов {b.target_count}, контролей 2</span>
-                    <time>{shortTime(b.sent_at??b.created_at,true)}</time></li>
+                <li><Check size={15}/><span>{b.sent_at?'Передали телефону':b.task_status==='cancelled'?'Снята до отправки':b.ended_at?'Не передана':'В очереди'} · авторов {b.target_count}{b.control_count>0 && ', контролей '+b.control_count}</span>
+                    <time>{shortTime(b.sent_at??b.ended_at??b.created_at,true)}</time></li>
                 {b.observations && <li><Check size={15}/><span>Ответ записан · с GEO {b.known_count}, без региона {b.target_count-Number(b.known_count)}</span>
                     <time>{shortTime(b.ended_at,true)}</time></li>}
                 {b.error && <li className="is-problem"><CircleAlert size={15}/><span>{b.error}. Задание удалено из очереди.</span><time>{shortTime(b.ended_at,true)}</time></li>}
             </ol>
-            {b.observations && <details className="pf-batch-result"><summary>Ответ по авторам и контролям ({b.observations.length})</summary>
+            {b.observations && <details className="pf-batch-result"><summary>Ответ по авторам{b.control_count>0 && ' и контролям'} ({b.observations.length})</summary>
                 <ul>{b.observations.map(o=><li key={o.uid}>
                     <a href={o.username?'https://www.tiktok.com/@'+encodeURIComponent(o.username)+'/video/'+encodeURIComponent(o.vid):'https://www.tiktok.com/share/video/'+encodeURIComponent(o.vid)} target="_blank" rel="noopener noreferrer">
                         {o.username?'@'+o.username:o.uid}</a> · {o.region??'Нет данных'}{o.role==='control'?' · контроль':''}
                 </li>)}</ul></details>}
         </section>)}
-        {run.status!=='running' && <section className="pf-session-report"><h3><FileText size={16}/>Отчёт по сессии</h3>
+        {!['running','pausing'].includes(run.status) && <section className="pf-session-report"><h3><FileText size={16}/>Отчёт по сессии</h3>
             <p>{states[run.status]} · {shortTime(run.finished_at??null,true)}</p>
             <p>{run.reason}</p>{totals && <p>Партий: {totals.batches}. Получены ответы по {totals.answered} авторам.</p>}</section>}
     </section>;

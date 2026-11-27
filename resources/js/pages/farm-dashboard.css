@@ -1127,3 +1127,11 @@
 .pf-batch-result li { margin:4px 0; overflow-wrap:anywhere; }
 .pf-batch-result a { color:#285e49; text-decoration:underline; }
 .pf-batch-pages { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0; }
+
+.pf-geo-toggle { display:inline-flex; align-items:center; gap:8px; font-weight:600; }
+.pf-geo-toggle.is-stopped { background:#16643f; border-color:#16643f; color:#fff; }
+.pf-geo-toggle.is-stopped:hover:enabled { background:#104e31; }
+.pf-geo-toggle.is-running { background:#ffe9aa; border-color:#d5a848; color:#513900; }
+.pf-geo-toggle.is-running:hover:enabled { background:#ffdf83; }
+.pf-geo-toggle.is-draining { background:#e5e7eb; border-color:#c5cad3; color:#414956; }
+.pf-geo-toggle:disabled { cursor:default; }

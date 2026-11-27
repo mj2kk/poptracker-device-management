@@ -24,6 +24,25 @@ class FarmDashboardTest extends TestCase
         Process::assertRan(fn(PendingProcess $p)=>json_decode($p->input,true)===['action'=>'geo_run_start','device_id'=>$device,'request_id'=>$id]);
     }
 
+    public function test_pausing_and_resuming_use_the_device_session_and_revision(): void
+    {
+        config(['farm.operator_ids'=>'402']);
+        $device=(string)Str::uuid();
+        $id=(string)Str::uuid();
+        Process::fake(fn()=>Process::result(output:json_encode(['run_id'=>$id,'state'=>'paused','revision'=>1])));
+        $url='/dashboard/phones/production/jobs';
+        $data=['device_id'=>$device,'run_id'=>$id,'revision'=>0,'type'=>'VALIDATE_GEO','mode'=>'pause'];
+        $this->postJson($url,$data)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id'=>403]))->postJson($url,$data)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id'=>402]));
+        $this->postJson($url,['revision'=>-1]+$data)->assertUnprocessable();
+        foreach (['pause','resume'] as $mode) {
+            $this->postJson($url,['mode'=>$mode]+$data)->assertOk()->assertJsonPath('run_id',$id);
+            Process::assertRan(fn(PendingProcess $p)=>json_decode($p->input,true)===
+                ['action'=>'geo_run_control','device_id'=>$device,'run_id'=>$id,'mode'=>$mode,'revision'=>0]);
+        }
+    }
+
     public function test_session_stream_is_device_scoped_and_uses_server_permissions(): void
     {
         $device = (string) Str::uuid();

@@ -42,7 +42,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
         }).catch(e=>{ if (!ctl.signal.aborted) setServerError(e.message); });
         return ()=>ctl.abort();
     },[production,view,version]);
-    function created(id:string) { setLaunchIssue(null); select(id); setNotice('Задание принято сервером.'); }
+    function created(id:string,message='Задание принято сервером.') { setLaunchIssue(null); select(id); setNotice(message); }
     return <dialog ref={dialog} className="pf-workspace" aria-labelledby="pf-device-title"
         onCancel={e=>{e.preventDefault();close();}}>
         <header className="pf-device-header"><div className="pf-device-glyph"><Smartphone size={23}/></div><div>
@@ -69,7 +69,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
                 <DeviceProxyForm device={device} completed={setNotice}/></section>
         </> : <>
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
-                <GeoRunLaunch active={snapshot?.active_geo_run??null} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
+                <GeoRunLaunch control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/>
                 {device.status!=='online' && <p>Для сбора GEO телефон должен быть онлайн.</p>}</section>
             {canDevelop && <details className="pf-workspace-block"><summary>Техническое задание</summary>

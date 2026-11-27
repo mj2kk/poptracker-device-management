@@ -180,6 +180,13 @@ final class FarmDashboardController extends Controller
             $intent = $request->validate(['device_id'=>['required','uuid'], 'request_id'=>['required','uuid:4']]);
             return response()->json($this->farm($request,['action'=>'geo_run_start',...$intent]),201);
         }
+        if ($request->input('type') === 'VALIDATE_GEO' && in_array($request->input('mode'), ['pause','resume'], true)) {
+            $control = $request->validate([
+                'device_id'=>['required','uuid'], 'run_id'=>['required','uuid'], 'mode'=>['required','in:pause,resume'],
+                'revision'=>['required','integer:strict','min:0','max:4294967294'],
+            ]);
+            return response()->json($this->farm($request,['action'=>'geo_run_control',...$control]));
+        }
         if ($request->input('type') === 'VALIDATE_GEO' && $request->has('scope_sha256')) {
             $geo = $request->validate([
                 'device_id' => ['required', 'uuid'], 'request_id' => ['required', 'uuid:4'],
