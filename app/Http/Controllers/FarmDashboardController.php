@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class FarmDashboardController extends Controller
 {
@@ -65,6 +66,51 @@ final class FarmDashboardController extends Controller
 
         return response()->json($this->farm($request, ['action' => 'create', 'target' => $v['target'],
             'type' => $v['type'], 'payload' => (object) $v['payload']]), 201);
+    }
+
+    public function deviceSessions(Request $request, string $device): StreamedResponse
+    {
+        abort_unless(self::allowed($request), 403);
+        $query = $request->validate(['session_id' => ['sometimes', 'uuid']]);
+        $input = ['action' => 'device_sessions', 'device_id' => strtolower($device),
+            'technical' => self::canDevelop($request), ...$query];
+        $initial = $this->farm($request, $input);
+
+        return response()->stream(function () use ($request, $input, $initial) {
+            $last = '';
+            $data = $initial;
+            $emit = static function (string $line): void {
+                echo $line;
+                if (ob_get_level() > 0) { ob_flush(); }
+                flush();
+            };
+            $emit("retry: 2500\n\n");
+            // Bound the lifetime of each PHP worker. Reconnect replays a complete snapshot.
+            for ($tick = 0; $tick < 4; $tick++) {
+                if (connection_aborted()) { return; }
+                if ($tick > 0) {
+                    usleep(1500000);
+                    if (connection_aborted()) { return; }
+                    try {
+                        $data = $this->farm($request, $input);
+                    } catch (\Throwable $e) {
+                        report($e);
+                        $emit("event: interrupted\ndata: {}\n\n");
+                        return;
+                    }
+                }
+                $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                $hash = hash('sha256', $json);
+                if ($hash !== $last) {
+                    $emit("id: ".$hash."\nevent: sessions\ndata: ".$json."\n\n");
+                    $last = $hash;
+                } else {
+                    $emit(": heartbeat\n\n");
+                }
+            }
+            $emit("event: cycle\ndata: {}\n\n");
+        }, 200, ['Content-Type' => 'text/event-stream', 'Cache-Control' => 'private, no-store, no-transform',
+            'X-Accel-Buffering' => 'no']);
     }
 
     public function deviceProxy(Request $request, string $device): JsonResponse
@@ -140,6 +186,7 @@ final class FarmDashboardController extends Controller
             return response()->json($this->farm($request, ['action' => 'fresh_geo_submit', ...$geo, 'selected' => $selected]), 201);
         }
         $input = $request->validate([
+            'origin_device_id' => ['sometimes', 'uuid'],
             'type' => ['required', 'string', 'in:IMPORT_FEED,VALIDATE_GEO,DISCOVER_VIDEOS,REFRESH_METRICS,COLLECT_COMMENTS'],
             'source' => ['missing_unless:type,IMPORT_FEED', 'required_with:request_id', 'string', 'in:apify'],
             'request_id' => ['missing_unless:type,IMPORT_FEED', 'required_with:source', 'uuid:4'],
@@ -152,7 +199,7 @@ final class FarmDashboardController extends Controller
 
     public function evaluate(Request $request): JsonResponse
     {
-        return response()->json($this->farm($request, ['action' => 'production_submit', 'type' => 'EVALUATE_VIDEO']), 201);
+        return response()->json($this->farm($request, ['action' => 'production_submit', 'type' => 'EVALUATE_VIDEO', ...$request->validate(['origin_device_id' => ['sometimes', 'uuid']])]), 201);
     }
 
     public function queue(Request $request): JsonResponse

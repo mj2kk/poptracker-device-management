@@ -1,0 +1,104 @@
+import { Activity, Check, CircleAlert, Clock3, FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { base, shortTime } from './farm-api';
+import { commandLabels } from './farm-production-view';
+
+type Session = { id: string; type: string; source: 'phone'|'server'; created_at: string; status: string };
+type Observation = {uid: string; vid: string; username: string|null; role: string; region: string|null};
+type Detail = Session & { started_at?: string|null; received_at?: string|null; finished_at?: string|null;
+    error?: string|null; error_code?: string|null; summary?: string|null; observations?: Observation[];
+    facts?: Record<string,string|number|boolean>; cursor_position?: number; total?: number|null; written?: number; rejected?: number };
+type Snapshot = { sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
+const names: Record<string,string> = { ...commandLabels, FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев',
+    PING:'Проверка связи', GET_DEVICE_STATUS:'Статус устройства', EXECUTE_TEST_TASK:'Тест выполнения', UI_TEST_SCENARIO:'Тест интерфейса', COLLECT_TEST_DATA:'Сбор тестовых данных' };
+const states: Record<string,string> = { queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
+    succeeded:'Завершено', completed:'Завершено', failed:'Ошибка', blocked:'Остановлено', cancelled:'Отменено', expired:'Истекло время' };
+const fields: Record<string,string> = { pong:'Ответ на проверку связи',agent_version:'Сборка Farm',model:'Модель',android_version:'Android',
+    duration_ms:'Задано, мс',elapsed_ms:'Выполнено за, мс',record_count:'Записей',status:'Состояние',completed:'Выполнено',
+    battery_percent:'Заряд, %',is_charging:'На зарядке',comments:'Комментариев',steps:'Шагов' };
+export function useSessionStream(device: string, session: string) {
+    const [snapshot,setSnapshot] = useState<Snapshot|null>(null);
+    const [connection,setConnection] = useState('Подключение…');
+    useEffect(() => {
+        let source: EventSource | null = null;
+        let retry: number | undefined;
+        let disposed = false;
+        setSnapshot(null);
+        function stop() { source?.close(); source=null; window.clearTimeout(retry); }
+        function open() {
+            stop();
+            if (disposed || document.hidden) return;
+            const query = session ? '?session_id='+encodeURIComponent(session) : '';
+            const stream = new EventSource(base+'/devices/'+encodeURIComponent(device)+'/sessions'+query);
+            source = stream;
+            stream.addEventListener('sessions', e => {
+                if (stream !== source) return;
+                try { setSnapshot(JSON.parse(e.data)); setConnection('В эфире'); }
+                catch { reconnect(true); }
+            });
+            function reconnect(error: boolean) {
+                if (stream !== source) return;
+                stop();
+                if (error) setConnection('Восстанавливаем связь…');
+                retry=window.setTimeout(open,error ? 3000 : 1200);
+            }
+            stream.addEventListener('cycle',() => reconnect(false));
+            stream.addEventListener('interrupted',() => reconnect(true));
+            stream.onerror=() => reconnect(true);
+        }
+        function visibility() { if (document.hidden) stop(); else open(); }
+        setConnection('Подключение…');
+        open();
+        document.addEventListener('visibilitychange',visibility);
+        return () => { disposed=true; stop(); document.removeEventListener('visibilitychange',visibility); };
+    },[device,session]);
+    return {snapshot,connection};
+}
+
+function SessionDetail({ run }: {run: Detail}) {
+    const done=run.status==='succeeded' || run.status==='completed';
+    const stopped=['failed','blocked','expired','cancelled'].includes(run.status);
+    const phone=run.source==='phone';
+    const events: {text:string; time?:string|null; problem?:boolean}[]=[{text:'Задание принято в очередь',time:run.created_at}];
+    if (run.started_at) events.push({text:phone ? 'Задание выдано телефону' : 'Сервер начал обработку',time:run.started_at});
+    if (run.received_at) events.push({text:'Сервер получил ответ телефона',time:run.received_at});
+    if (done) events.push({text:'Результат записан в базу',time:run.finished_at});
+    if (stopped) events.push({text:run.error || (run.status==='cancelled' ? 'Задание отменено' : states[run.status]),time:run.finished_at,problem:true});
+    const obs=run.observations;
+    const targets=obs?.filter(o=>o.role==='target') ?? [];
+    const known=targets.filter(o=>o.region).length;
+    return <div className="pf-session-detail">
+        <div className="pf-session-meta"><strong>{names[run.type] ?? run.type}</strong><span>{phone ? 'Телефон' : 'Сервер'} · {states[run.status] ?? run.status}</span></div>
+        <ol className="pf-events">{events.map((e,i)=><li key={i} className={e.problem?'is-problem':''}>
+            {e.problem ? <CircleAlert size={15}/> : <Check size={15}/>}<span>{e.text}</span><time>{shortTime(e.time??null,true)}</time>
+        </li>)}</ol>
+        {(done || stopped) && <section className="pf-session-report"><h3><FileText size={16}/>Отчёт по сессии</h3>
+            <p>{states[run.status]} · <span title={run.id}>{run.id.slice(0,8)}</span></p>
+            {obs && <><p><strong>Страна определена у {known} из {targets.length} авторов.</strong> Без региона — {targets.length-known}. Контрольных аккаунтов — {obs.length-targets.length}.</p>
+                <table><thead><tr><th>Автор / видео</th><th>Регион</th></tr></thead><tbody>{obs.map(o=><tr key={o.uid+'/'+o.vid}><td>
+                <a target="_blank" rel="noopener noreferrer" href={o.username ? 'https://www.tiktok.com/@'+encodeURIComponent(o.username)+'/video/'+encodeURIComponent(o.vid) : 'https://www.tiktok.com/share/video/'+encodeURIComponent(o.vid)}>
+                    {o.username ? '@'+o.username : o.vid}</a>{o.role==='control' && <small>Контроль</small>}</td><td>{o.region ?? 'Нет данных'}</td></tr>)}</tbody></table></>}
+            {stopped && run.error && <p>{run.error}</p>}
+            {run.summary && <p>{run.summary}</p>}
+            {run.facts && <dl>{Object.entries(run.facts).map(([k,v])=><div key={k}><dt>{fields[k]??k}</dt><dd>{v===true?'Да':v===false?'Нет':String(v)}</dd></div>)}</dl>}
+        </section>}
+        {!phone && <p className="pf-server-progress">Обработано {run.cursor_position ?? 0}{run.total!=null?' из '+run.total:''} · записано {run.written??0} · отклонено {run.rejected??0}</p>}
+    </div>;
+}
+export function SessionLog({ snapshot, connection, selected, select, launchIssue }: {
+    launchIssue: {message:string;at:string}|null; snapshot: Snapshot|null; connection:string; selected:string; select:(id:string)=>void;
+}) {
+    const sessions=snapshot?.sessions ?? [];
+    const pinned=snapshot?.selected;
+    const options=pinned && !sessions.some(s=>s.id===pinned.id) ? [pinned,...sessions] : sessions;
+    return <aside className="pf-session-log" aria-label="Журнал сессий">
+        <header><h2><Activity size={18}/>Журнал</h2><span role="status" className={'pf-stream-status '+(connection==='В эфире'?'connected':'')}>{connection}</span></header>
+        {launchIssue && <div className="pf-launch-error" role="alert"><strong>Запуск не подтверждён</strong><p>{launchIssue.message}</p><time>{shortTime(launchIssue.at,true)}</time></div>}
+        <label className="pf-session-picker">Сессия<select value={selected} onChange={e=>select(e.target.value)}>
+            <option value="">Последняя сессия</option>
+            {selected && !options.some(s=>s.id===selected) && <option value={selected}>{selected.slice(0,8)}</option>}
+            {options.map(s=><option key={s.id} value={s.id}>{names[s.type]??s.type} · {s.created_at.slice(5,10)} {shortTime(s.created_at)} · {s.id.slice(0,6)}</option>)}
+        </select></label>
+        {pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
+    </aside>;
+}

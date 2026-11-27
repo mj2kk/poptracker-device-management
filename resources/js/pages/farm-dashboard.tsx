@@ -10,17 +10,13 @@ import {
     Clock3,
     Layers3,
     ListChecks,
-    LoaderCircle,
     Monitor,
-    Plus,
     RefreshCw,
     Smartphone,
-    X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { DeviceProxyDialog } from './farm-device-proxy';
-import { api, base, post, shortTime } from './farm-api';
+import { DeviceWorkspace } from './farm-device-workspace';
+import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
 import { CollectionPanel, commandLabels } from './farm-production';
 import type { ProductionSnapshot } from './farm-production';
@@ -44,6 +40,7 @@ const types: Record<string, string> = {
     UI_TEST_SCENARIO: 'Тест интерфейса Farm',
 };
 function taskName(type: string) {
+    if (type === 'FRESH_AUTHOR_GEO_V1') return 'Проверка региона авторов';
     return type === 'ARCHIVE_COMMENTS_V1' ? commandLabels.COLLECT_COMMENTS : types[type] ?? type;
 }
 const taskStates: Record<string, string> = {
@@ -74,13 +71,13 @@ const connection: Record<string, string> = {
 function DeviceCard({
     d,
     live,
-    assign,
-    openProxy,
+    technical,
+    open,
 }: {
     d: Device;
     live: boolean;
-    assign?: () => void;
-    openProxy: () => void;
+    technical: boolean;
+    open: () => void;
 }) {
     const online = live && d.status === 'online';
     const lit = online && d.screen_on === true;
@@ -94,7 +91,7 @@ function DeviceCard({
               ? 'Экран включён'
               : 'Экран выключен';
     const taskLabel = d.current_task
-        ? assign || d.current_task.type === 'ARCHIVE_COMMENTS_V1'
+        ? technical || d.current_task.type === 'ARCHIVE_COMMENTS_V1'
             ? taskName(d.current_task.type)
             : 'Служебное задание'
         : null;
@@ -121,7 +118,7 @@ function DeviceCard({
             </div>
             <div className="pf-card-body">
                 <h2><button type="button" className="pf-device-open" aria-haspopup="dialog"
-                    aria-label={'Настройки прокси для ' + d.display_name} onClick={openProxy}>
+                    aria-label={'Открыть карточку ' + d.display_name} onClick={open}>
                     {d.display_name}<ChevronRight size={17} aria-hidden="true" />
                 </button></h2>
                 <p className="pf-spec">
@@ -141,7 +138,7 @@ function DeviceCard({
                         <dt>Задание</dt>
                         <dd>{live ? (taskLabel ?? '—') : '—'}</dd>
                     </div>
-                    {!assign && (
+                    {!technical && (
                         <>
                             <div>
                                 <dt>Агент Farm</dt>
@@ -168,165 +165,8 @@ function DeviceCard({
                         </>
                     )}
                 </dl>
-                {assign && (
-                    <button
-                        className="pf-btn pf-card-action"
-                        disabled={!live || d.status === 'revoked'}
-                        onClick={assign}
-                    >
-                        <Plus size={16} />
-                        Назначить задание
-                    </button>
-                )}
             </div>
         </article>
-    );
-}
-
-function TaskDialog({
-    devices,
-    target,
-    close,
-    created,
-}: {
-    devices: Device[];
-    target: string;
-    close: () => void;
-    created: (id: string) => void;
-}) {
-    const dialog = useRef<HTMLDialogElement>(null);
-    const [who, setWho] = useState(target),
-        [type, setType] = useState('PING'),
-        [count, setCount] = useState('100'),
-        [ms, setMs] = useState('1000');
-    const [busy, setBusy] = useState(false),
-        [error, setError] = useState('');
-    const sending = useRef(false);
-    useEffect(() => {
-        const e = dialog.current;
-        e?.showModal();
-        return () => e?.close();
-    }, []);
-    async function submit(e: FormEvent) {
-        e.preventDefault();
-        if (sending.current) return;
-        sending.current = true;
-        setBusy(true);
-        setError('');
-        const payload =
-            type === 'COLLECT_TEST_DATA'
-                ? { dataset: 'synthetic_videos', record_count: Number(count) }
-                : type === 'EXECUTE_TEST_TASK'
-                  ? { duration_ms: Number(ms) }
-                  : type === 'UI_TEST_SCENARIO'
-                    ? { scenario: 'OWN_APP_BUTTON_AND_SCROLL_V1' }
-                    : {};
-        try {
-            const r = await post<{ task_id: string }>(base + '/tasks', { target: who, type, payload });
-            created(r.task_id);
-        } catch (e) {
-            setError(
-                e instanceof Error ? e.message : 'Не удалось подтвердить создание. Проверьте журнал заданий.',
-            );
-        } finally {
-            sending.current = false;
-            setBusy(false);
-        }
-    }
-    return (
-        <dialog
-            ref={dialog}
-            className="pf-dialog"
-            onCancel={(e) => {
-                e.preventDefault();
-                if (!busy) close();
-            }}
-            aria-labelledby="pf-dialog-title"
-        >
-            <form onSubmit={submit}>
-                <div className="pf-dialog-head">
-                    <h2 id="pf-dialog-title">Новое задание</h2>
-                    <button
-                        className="pf-icon"
-                        type="button"
-                        onClick={close}
-                        disabled={busy}
-                        aria-label="Закрыть"
-                    >
-                        <X size={20} />
-                    </button>
-                </div>
-                <label>
-                    Устройство
-                    <select value={who} onChange={(e) => setWho(e.target.value)}>
-                        <option value="any">Любое свободное устройство</option>
-                        {devices
-                            .filter((d) => d.status !== 'revoked')
-                            .map((d) => (
-                                <option key={d.device_id} value={d.device_id}>
-                                    {d.display_name} · {connection[d.status]}
-                                </option>
-                            ))}
-                    </select>
-                </label>
-                <label>
-                    Задание
-                    <select value={type} onChange={(e) => setType(e.target.value)}>
-                        {Object.entries(types).map(([v, t]) => (
-                            <option key={v} value={v}>
-                                {t}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {type === 'COLLECT_TEST_DATA' && (
-                    <label>
-                        Количество записей (10–100)
-                        <input
-                            type="number"
-                            required
-                            min={10}
-                            max={100}
-                            value={count}
-                            onChange={(e) => setCount(e.target.value)}
-                        />
-                    </label>
-                )}
-                {type === 'EXECUTE_TEST_TASK' && (
-                    <label>
-                        Длительность, мс (0–5000)
-                        <input
-                            type="number"
-                            required
-                            min={0}
-                            max={5000}
-                            value={ms}
-                            onChange={(e) => setMs(e.target.value)}
-                        />
-                    </label>
-                )}
-                {type === 'UI_TEST_SCENARIO' && (
-                    <p>
-                        На телефоне должен быть открыт тестовый экран Farm и включена его служба специальных
-                        возможностей.
-                    </p>
-                )}
-                {error && (
-                    <p role="alert" className="pf-error-text">
-                        {error}
-                    </p>
-                )}
-                <footer>
-                    <button className="pf-btn" type="button" disabled={busy} onClick={close}>
-                        Отмена
-                    </button>
-                    <button className="pf-btn pf-primary" disabled={busy}>
-                        {busy ? <LoaderCircle className="pf-spin" size={16} /> : <Plus size={16} />}Поставить
-                        в очередь
-                    </button>
-                </footer>
-            </form>
-        </dialog>
     );
 }
 
@@ -351,9 +191,7 @@ function FarmPanel({
     const [data, setData] = useState<Snapshot | ProductionSnapshot | null>(null);
     const [error, setError] = useState(''),
         [loading, setLoading] = useState(true);
-    const [proxyDevice, setProxyDevice] = useState<Device | null>(null);
-    const [target, setTarget] = useState<string | null>(null),
-        [message, setMessage] = useState('');
+    const [openedId, setOpenedId] = useState<string | null>(null);
     const [all, setAll] = useState(false);
     const [commandFilter, setCommandFilter] = useState(''),
         [statusFilter, setStatusFilter] = useState('');
@@ -438,8 +276,8 @@ function FarmPanel({
                         key={d.device_id}
                         d={d}
                         live={live}
-                        openProxy={() => setProxyDevice(d)}
-                        assign={development ? () => setTarget(d.device_id) : undefined}
+                        open={() => setOpenedId(d.device_id)}
+                        technical={development}
                     />
                 ))}
             </section>
@@ -489,16 +327,6 @@ function FarmPanel({
                         <h1>{development ? 'Управление телефонами' : 'Управление сбором'}<span>.</span></h1>
                         {development && <p>Устройства Android и очередь технических заданий.</p>}
                     </div>
-                    {development && (
-                        <button
-                            className="pf-btn pf-primary"
-                            disabled={!live || !devices.some((d) => d.status !== 'revoked')}
-                            onClick={() => setTarget('any')}
-                        >
-                            <Plus size={17} />
-                            Новое задание
-                        </button>
-                    )}
                 </div>
                 {canDevelop && (
                     <div className="pf-modes" role="group" aria-label="Режим интерфейса">
@@ -522,19 +350,6 @@ function FarmPanel({
                     <div role="alert" className="pf-notice pf-error">
                         <CircleAlert size={17} />
                         {error}
-                    </div>
-                )}
-                {message && (
-                    <div role="status" className="pf-notice">
-                        <Check size={17} />
-                        {message}
-                        <button
-                            className="pf-icon"
-                            onClick={() => setMessage('')}
-                            aria-label="Скрыть сообщение"
-                        >
-                            <X size={15} />
-                        </button>
                     </div>
                 )}
                 {development ? (
@@ -624,20 +439,9 @@ function FarmPanel({
                     </CollectionPanel>
                 )}
             </main>
-            {proxyDevice && <DeviceProxyDialog key={proxyDevice.device_id} device={proxyDevice}
-                close={() => setProxyDevice(null)} completed={notice => { setProxyDevice(null); setMessage(notice); }} />}
-            {development && target !== null && (
-                <TaskDialog
-                    target={target}
-                    devices={devices}
-                    close={() => setTarget(null)}
-                    created={(id) => {
-                        setTarget(null);
-                        setMessage('Задание ' + id.slice(0, 8) + ' добавлено в очередь.');
-                        void refresh();
-                    }}
-                />
-            )}
+            {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}
+                device={d} onlineData={live} canDevelop={canDevelop} production={production}
+                close={() => setOpenedId(null)} refresh={refresh} />)}
         </div>
     );
 }

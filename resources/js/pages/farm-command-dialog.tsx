@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { api, base } from './farm-api';
 import type { Device } from './farm-api';
-import { GeoPreview } from './farm-geo-preview';
 import { commandLabels, displayCount, RunList } from './farm-production-view';
 import type { CollectionCommand, Job } from './farm-production-view';
 
@@ -86,7 +85,6 @@ export function CommandDialog({ command, devices, icon, close, action, actionLab
             </div>}
             {disabledReason && <p className="pf-detail-reason">{disabledReason}</p>}
         </>}
-        {command.type === 'VALIDATE_GEO' && <GeoPreview offline={offline} />}
         {notice && <p className={'pf-notice ' + (notice.error ? 'pf-error' : '')} role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
         <section className="pf-command-log" aria-label="Журнал запусков">
             <h3>Журнал запусков</h3>

@@ -1,0 +1,85 @@
+import { ClipboardList, Network, Smartphone, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { api, base, shortTime } from './farm-api';
+import type { Device } from './farm-api';
+import { DeviceProxyForm } from './farm-device-proxy';
+import { GeoPreview } from './farm-geo-preview';
+import { ServerCommands } from './farm-production';
+import type { ProductionSnapshot } from './farm-production';
+import { SessionLog, useSessionStream } from './farm-session-log';
+import { TechnicalTask } from './farm-technical-task';
+
+const statuses: Record<string,string>={online:'Онлайн',offline:'Офлайн',registered:'Зарегистрирован',revoked:'Доступ отозван'};
+export function DeviceWorkspace({ device, onlineData, canDevelop, production, close, refresh }: {
+    device: Device; onlineData: boolean; canDevelop: boolean; production: ProductionSnapshot|null;
+    close:()=>void; refresh:()=>Promise<void>;
+}) {
+    const dialog=useRef<HTMLDialogElement>(null);
+    const title=useRef<HTMLHeadingElement>(null);
+    const [view,setView]=useState<'device'|'jobs'>('device');
+    const [selected,select]=useState('');
+    const [notice,setNotice]=useState('');
+    const [launchIssue,setLaunchIssue]=useState<{message:string;at:string}|null>(null);
+    function reportIssue(message:string) { setLaunchIssue({message,at:new Date().toISOString()}); }
+    const [serverData,setServerData]=useState<ProductionSnapshot|null>(null);
+    const [serverError,setServerError]=useState('');
+    const [version,setVersion]=useState(0);
+    const {snapshot,connection}=useSessionStream(device.device_id,selected);
+    const unavailable=!onlineData || device.status==='revoked';
+    useEffect(()=>{
+        const el=dialog.current;
+        const opener=document.activeElement;
+        el?.showModal(); title.current?.focus();
+        return ()=>{ el?.close(); if (opener instanceof HTMLElement && opener.isConnected) opener.focus({preventScroll:true}); };
+    },[]);
+    useEffect(()=>{
+        if (production || view!=='jobs') return;
+        const ctl=new AbortController();
+        api<ProductionSnapshot>(base+'/production',{signal:ctl.signal}).then(d=>{
+            if (!ctl.signal.aborted) { setServerData(d); setServerError(''); }
+        }).catch(e=>{ if (!ctl.signal.aborted) setServerError(e.message); });
+        return ()=>ctl.abort();
+    },[production,view,version]);
+    function created(id:string) { setLaunchIssue(null); select(id); setNotice('Задание принято сервером.'); }
+    return <dialog ref={dialog} className="pf-workspace" aria-labelledby="pf-device-title"
+        onCancel={e=>{e.preventDefault();close();}}>
+        <header className="pf-device-header"><div className="pf-device-glyph"><Smartphone size={23}/></div><div>
+            <small>Управление устройствами</small><h1 id="pf-device-title" ref={title} tabIndex={-1}>{device.display_name}</h1></div>
+            <button type="button" className="pf-round-button" aria-label="Закрыть карточку" onClick={close}><X size={18}/></button>
+        </header>
+        <div className="pf-workspace-grid"><div className="pf-workspace-main">
+        <div className="pf-device-tabs" role="group" aria-label="Раздел карточки">
+            <button type="button" aria-pressed={view==='device'} onClick={()=>setView('device')}><Smartphone size={16}/>Устройство</button>
+            <button type="button" aria-pressed={view==='jobs'} onClick={()=>setView('jobs')}><ClipboardList size={16}/>Задания</button>
+        </div>
+        {notice && <p role="status" className="pf-workspace-notice">{notice}</p>}
+        {view==='device' ? <>
+            <div className="pf-device-section-head"><h2>Устройство и сборка</h2>
+                <button className="pf-btn pf-primary" type="button" onClick={()=>setView('jobs')}>Создать задание</button></div>
+            <dl className="pf-device-properties">{[
+                ['Состояние',onlineData ? statuses[device.status]??device.status : 'Нет свежих данных'],
+                ['Модель',[device.manufacturer,device.model].filter(Boolean).join(' ') || device.display_name],
+                ['Система','Android '+device.android_version],['Сборка агента','Farm '+device.agent_version],
+                ['Последняя связь',shortTime(device.last_seen_at,true)],['Заряд',device.battery_percent===null?'—':device.battery_percent+'%'],
+                ['ID устройства',device.device_id],
+            ].map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
+            <section className="pf-workspace-block"><h2><Network size={17}/>Прокси SOCKS5</h2>
+                <DeviceProxyForm device={device} completed={setNotice}/></section>
+        </> : <>
+            <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
+                <GeoPreview offline={unavailable || device.status!=='online'} device={device.device_id}
+                    proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/>
+                {device.status!=='online' && <p>Для сбора GEO телефон должен быть онлайн.</p>}</section>
+            {canDevelop && <details className="pf-workspace-block"><summary>Техническое задание</summary>
+                <TechnicalTask device={device} created={created} onProblem={reportIssue}/></details>}
+            <details className="pf-workspace-block"><summary>Серверные команды</summary>
+                <p className="pf-server-note">Выполняются в очереди Farm. Запуски из этой карточки появятся в её журнале.</p>
+                {serverError && <p role="alert">{serverError}</p>}
+                <ServerCommands data={production??serverData} device={device} live={!unavailable}
+                    refresh={async()=>{await refresh();setVersion(v=>v+1);}}
+                    onProblem={reportIssue} onQueued={(message,id)=>{setLaunchIssue(null);select(id??'');setNotice(message);}}/></details>
+        </>}
+        </div><SessionLog launchIssue={launchIssue} selected={selected} select={id=>{select(id);setLaunchIssue(null);}} snapshot={snapshot} connection={connection}/>
+        </div>
+    </dialog>;
+}

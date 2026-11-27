@@ -11,6 +11,35 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_session_stream_is_device_scoped_and_uses_server_permissions(): void
+    {
+        $device = (string) Str::uuid();
+        $session = (string) Str::uuid();
+        $url = "/dashboard/phones/devices/$device/sessions";
+        config(['farm.operator_ids' => '401,402', 'farm.developer_ids' => '401']);
+        $polls=0;
+        Process::fake(function () use (&$polls) {
+            $polls++;
+            return Process::result(output: json_encode(['sessions'=>[], 'selected'=>['status'=>$polls===1?'queued':'succeeded'], 'proxy_ready'=>null]));
+        });
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->getJson($url)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]))->getJson($url.'?session_id=invalid')->assertUnprocessable();
+        Process::assertNothingRan();
+        $res = $this->get($url.'?technical=1&session_id='.$session)->assertOk()
+            ->assertHeader('Content-Type','text/event-stream; charset=UTF-8')->assertHeader('X-Accel-Buffering','no');
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input,true) ===
+            ['action'=>'device_sessions','device_id'=>$device,'technical'=>false,'session_id'=>$session]);
+        $stream='';
+        ob_start(static function (string $chunk) use (&$stream): string { $stream.=$chunk; return ''; },1);
+        try { ($res->baseResponse->getCallback())(); }
+        finally { ob_end_clean(); }
+        $this->assertSame(2,substr_count($stream,'event: sessions'));
+        $this->assertStringContainsString('"status":"queued"',$stream);
+        $this->assertStringContainsString('"status":"succeeded"',$stream);
+        $this->assertStringContainsString('event: cycle',$stream);
+    }
+
     public function test_proxy_management_checks_roles_and_forwards_exact_versioned_credentials(): void
     {
         $device = (string) Str::uuid();

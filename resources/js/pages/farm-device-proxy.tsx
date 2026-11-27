@@ -1,4 +1,4 @@
-import { LoaderCircle, Network, Trash2, X } from 'lucide-react';
+import { LoaderCircle, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, base, FarmHttpError, writeJson } from './farm-api';
@@ -6,11 +6,9 @@ import type { Device } from './farm-api';
 
 type Assignment = { proxy_id: string; host: string; port: number; username: string; ready: boolean };
 
-export function DeviceProxyDialog({ device, close, completed }: {
-    device: Device; close: () => void; completed: (message: string) => void;
+export function DeviceProxyForm({ device, completed }: {
+    device: Device; completed: (message: string) => void;
 }) {
-    const dialog = useRef<HTMLDialogElement>(null);
-    const title = useRef<HTMLHeadingElement>(null);
     const pending = useRef(false);
     const [assignment, setAssignment] = useState<Assignment | null>();
     const [revision, setRevision] = useState(0);
@@ -23,17 +21,6 @@ export function DeviceProxyDialog({ device, close, completed }: {
     const [error, setError] = useState('');
     const [needsReload, setNeedsReload] = useState(false);
     const url = base + '/devices/' + encodeURIComponent(device.device_id) + '/proxy';
-
-    useEffect(() => {
-        const el = dialog.current;
-        const opener = document.activeElement;
-        el?.showModal();
-        title.current?.focus();
-        return () => {
-            el?.close();
-            if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-        };
-    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -74,10 +61,12 @@ export function DeviceProxyDialog({ device, close, completed }: {
             const version = { expected_proxy_id: assignment?.proxy_id ?? null };
             if (confirmClear) {
                 await writeJson(url, 'DELETE', version, request.signal);
+                setRevision(v => v + 1);
                 completed('Прокси удалён с устройства «' + device.display_name + '».');
             } else {
                 await writeJson(url, 'PUT', { ...version, host: host.trim(), port: Number(port), username,
                     password: keepPassword && password === '' ? null : password }, request.signal);
+                setRevision(v => v + 1);
                 completed('Прокси сохранён для устройства «' + device.display_name + '».');
             }
         } catch (e) {
@@ -94,13 +83,7 @@ export function DeviceProxyDialog({ device, close, completed }: {
         }
     }
 
-    return <dialog ref={dialog} className="pf-dialog pf-proxy-dialog" aria-labelledby="pf-proxy-title"
-        onCancel={e => { e.preventDefault(); if (!pending.current) close(); }}>
-        <header className="pf-dialog-header">
-            <span className="pf-action-icon"><Network size={21} /></span>
-            <div className="pf-proxy-title"><p>{device.display_name}</p><h2 ref={title} tabIndex={-1} id="pf-proxy-title">Прокси SOCKS5</h2></div>
-            <button type="button" className="pf-round-button" aria-label="Закрыть" disabled={busy} onClick={close}><X size={18} /></button>
-        </header>
+    return <section className="pf-proxy-form" aria-label="Настройки SOCKS5">
         {assignment === undefined && !error && <p role="status">Загружаем настройки…</p>}
         {assignment !== undefined && <form onSubmit={submit}>
             <p className="pf-proxy-status">{!assignment ? 'Прокси не назначен' : assignment.ready ? 'Подтверждён телефоном' : 'Нет свежего подтверждения от телефона'}</p>
@@ -128,5 +111,5 @@ export function DeviceProxyDialog({ device, close, completed }: {
         </form>}
         {error && <p className="pf-error-text" role="alert">{error}</p>}
         {needsReload && <button type="button" className="pf-btn" onClick={() => setRevision(v => v + 1)}>Загрузить настройки</button>}
-    </dialog>;
+    </section>;
 }

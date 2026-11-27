@@ -11,7 +11,7 @@ export type FeedPricing = {
 };
 
 export type FeedSelection = { requested_count: number; max_charge_cents: number };
-export type FeedIntent = FeedSelection & { request_id: string };
+export type FeedIntent = FeedSelection & { request_id: string; origin_device_id?: string };
 
 const numbers = new Intl.NumberFormat('ru-RU');
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD' });
