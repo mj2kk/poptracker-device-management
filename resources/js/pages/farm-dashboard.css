@@ -286,6 +286,24 @@
         radial-gradient(#687a6a30 0.8px, transparent 0.9px) 0 0/13px 13px,
         var(--stage);
 }
+.pf-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 118px 102px at 50% calc(50% + 5px), rgb(var(--light)) 18%, transparent 100%);
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+}
+@media (hover: hover) {
+    .pf-card:hover .pf-stage::before {
+        opacity: 0.45;
+    }
+}
+.pf-card:has(.pf-device-open:focus-visible) .pf-stage::before {
+    opacity: 0.45;
+}
 .pf-stage:after {
     content: '';
     position: absolute;
@@ -672,6 +690,9 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .pf-stage::before {
+        transition: none;
+    }
     .pf-spin {
         animation: none;
     }
