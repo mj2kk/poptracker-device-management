@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -31,6 +32,9 @@ final class FarmDashboardController extends Controller
             ->run(['/usr/bin/sudo', '-n', '-u', 'popfarm', '--', '/usr/bin/php', '/PopTracker Farm/server/bin/dashboard.php']);
         $data = json_decode($process->output(), true);
         if ($process->exitCode() === 2 && isset($data['status'])) {
+            if (($data['error'] ?? '') === 'exit_changed') {
+                abort(409, 'Назначение прокси уже изменилось. Загрузите текущие настройки.');
+            }
             abort(in_array($data['status'], [404, 409, 422], true) ? $data['status'] : 422, $data['status'] === 409 ? ($data['error'] ?? 'Команда недоступна.') : 'Проверьте устройство и параметры задания.');
         }
         abort_unless($process->successful() && is_array($data), 503, 'Farm временно недоступна.');
@@ -60,6 +64,36 @@ final class FarmDashboardController extends Controller
 
         return response()->json($this->farm($request, ['action' => 'create', 'target' => $v['target'],
             'type' => $v['type'], 'payload' => (object) $v['payload']]), 201);
+    }
+
+    public function deviceProxy(Request $request, string $device): JsonResponse
+    {
+        return response()->json($this->farm($request, ['action' => 'exit_show', 'device_id' => strtolower($device)]));
+    }
+
+    public function updateDeviceProxy(Request $request, string $device): JsonResponse
+    {
+        abort_unless(self::allowed($request), 403);
+        abort_unless($request->isJson(), 415);
+        // The global form middleware trims strings and converts "" to null. For SOCKS
+        // credentials spaces are significant, and null explicitly retains a password.
+        $input = json_decode($request->getContent(), true);
+        $clear = $request->isMethod('delete');
+        $rules = ['expected_proxy_id' => $clear ? ['required', 'uuid'] : ['present', 'nullable', 'uuid']];
+        if (!$clear) {
+            $rules += [
+                'host' => ['required', 'string', 'max:253'], 'port' => ['required', 'integer:strict', 'between:1,65535'],
+                'username' => ['present', 'string', 'max:255'], 'password' => ['present', 'nullable', 'string', 'max:255'],
+            ];
+        }
+        $validator = Validator::make(is_array($input) ? $input : [], $rules);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Проверьте параметры прокси.'], 422);
+        }
+
+        return response()->json($this->farm($request, [
+            'action' => $clear ? 'exit_clear' : 'exit_set', 'device_id' => strtolower($device), ...$validator->validated(),
+        ]));
     }
 
     public function production(Request $request): JsonResponse

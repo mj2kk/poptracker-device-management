@@ -59,14 +59,18 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
     return res.json();
 }
 
-export async function post<T>(url: string, body: object): Promise<T> {
+export function post<T>(url: string, body: object): Promise<T> {
+    return writeJson<T>(url, 'POST', body);
+}
+
+export async function writeJson<T>(url: string, method: 'POST' | 'PUT' | 'DELETE', body: object, signal?: AbortSignal): Promise<T> {
     const csrf = document.cookie
         .split('; ')
         .find((cookie) => cookie.startsWith('XSRF-TOKEN='))
         ?.slice(11);
     if (!csrf) throw new FarmHttpError(419, errorMessage(419));
     return api<T>(url, {
-        method: 'POST',
+        method, signal,
         headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(csrf) },
         body: JSON.stringify(body),
     });

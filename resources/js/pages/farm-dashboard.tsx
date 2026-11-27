@@ -4,6 +4,7 @@ import {
     BatteryMedium,
     Check,
     ChevronDown,
+    ChevronRight,
     ArrowUpLeft,
     CircleAlert,
     Clock3,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { DeviceProxyDialog } from './farm-device-proxy';
 import { api, base, post, shortTime } from './farm-api';
 import type { Device } from './farm-api';
 import { CollectionPanel, commandLabels } from './farm-production';
@@ -73,10 +75,12 @@ function DeviceCard({
     d,
     live,
     assign,
+    openProxy,
 }: {
     d: Device;
     live: boolean;
     assign?: () => void;
+    openProxy: () => void;
 }) {
     const online = live && d.status === 'online';
     const lit = online && d.screen_on === true;
@@ -116,7 +120,10 @@ function DeviceCard({
                 </div>
             </div>
             <div className="pf-card-body">
-                <h2>{d.display_name}</h2>
+                <h2><button type="button" className="pf-device-open" aria-haspopup="dialog"
+                    aria-label={'Настройки прокси для ' + d.display_name} onClick={openProxy}>
+                    {d.display_name}<ChevronRight size={17} aria-hidden="true" />
+                </button></h2>
                 <p className="pf-spec">
                     Android {d.android_version}
                     <b>·</b>Farm {d.agent_version}
@@ -344,6 +351,7 @@ function FarmPanel({
     const [data, setData] = useState<Snapshot | ProductionSnapshot | null>(null);
     const [error, setError] = useState(''),
         [loading, setLoading] = useState(true);
+    const [proxyDevice, setProxyDevice] = useState<Device | null>(null);
     const [target, setTarget] = useState<string | null>(null),
         [message, setMessage] = useState('');
     const [all, setAll] = useState(false);
@@ -430,6 +438,7 @@ function FarmPanel({
                         key={d.device_id}
                         d={d}
                         live={live}
+                        openProxy={() => setProxyDevice(d)}
                         assign={development ? () => setTarget(d.device_id) : undefined}
                     />
                 ))}
@@ -615,6 +624,8 @@ function FarmPanel({
                     </CollectionPanel>
                 )}
             </main>
+            {proxyDevice && <DeviceProxyDialog key={proxyDevice.device_id} device={proxyDevice}
+                close={() => setProxyDevice(null)} completed={notice => { setProxyDevice(null); setMessage(notice); }} />}
             {development && target !== null && (
                 <TaskDialog
                     target={target}

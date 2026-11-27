@@ -1015,3 +1015,25 @@
 .pf-geo-list details, .pf-geo-list time { font-size: .85em; font-weight: 400; }
 .pf-geo-list summary { cursor: pointer; width: fit-content; }
 .pf-geo-list time { display: block; }
+
+.pf-card { position: relative; }
+.pf-device-open {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; letter-spacing: inherit;
+}
+.pf-device-open svg { flex: none; color: var(--muted); }
+.pf-device-open::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 8px; }
+.pf-device-open:focus-visible::after { outline: 3px solid #277353; outline-offset: -3px; }
+.pf-card:has(.pf-device-open:hover) .pf-device-open { color: #216952; }
+.pf-card-action { position: relative; z-index: 3; }
+.pf-proxy-dialog { width: min(450px, calc(100vw - 24px)); }
+.pf-proxy-title { min-width: 0; overflow-wrap: anywhere; }
+.pf-proxy-title p { margin: 0 0 3px; }
+.pf-proxy-dialog .pf-proxy-status { margin: 15px 0; }
+.pf-proxy-fields { display: grid; grid-template-columns: minmax(0,1fr) 6.5rem; gap: 14px 12px; padding: 0; border: 0; margin: 0; }
+.pf-proxy-fields label { margin: 0; }
+.pf-proxy-wide { grid-column: 1 / -1; }
+.pf-proxy-dialog footer { flex-wrap: wrap; }
+.pf-proxy-remove { margin-right: auto; color: #993b2e; }
+.pf-proxy-danger { background: #973a2d; border-color: #973a2d; color: white; }
+.pf-proxy-danger:hover { background: #7e2c22; }

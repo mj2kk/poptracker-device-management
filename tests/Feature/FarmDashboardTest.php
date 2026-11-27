@@ -11,6 +11,54 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_proxy_management_checks_roles_and_forwards_exact_versioned_credentials(): void
+    {
+        $device = (string) Str::uuid();
+        $version = (string) Str::uuid();
+        $url = "/dashboard/phones/devices/$device/proxy";
+        $input = ['host' => 'proxy.example', 'port' => 1080, 'username' => ' user ', 'password' => ' secret ', 'expected_proxy_id' => null];
+        config(['farm.operator_ids' => '401,402', 'farm.developer_ids' => '401']);
+        Process::fake(fn () => Process::result(output: json_encode(['proxy_id' => $version])));
+        $this->getJson($url)->assertUnauthorized();
+        $this->putJson($url, $input)->assertUnauthorized();
+        $this->deleteJson($url, ['expected_proxy_id' => $version])->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->getJson($url)->assertForbidden();
+        $this->putJson($url, $input)->assertForbidden();
+        $this->deleteJson($url, ['expected_proxy_id' => $version])->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]));
+        $this->putJson($url, array_replace($input, ['port' => 0]))->assertUnprocessable();
+        $this->putJson($url, array_diff_key($input, ['expected_proxy_id' => 1]))->assertUnprocessable();
+        $this->deleteJson($url, ['expected_proxy_id' => null])->assertUnprocessable();
+        Process::assertNothingRan();
+        foreach ([$input, array_replace($input, ['expected_proxy_id' => $version, 'password' => null]),
+            array_replace($input, ['username' => '', 'password' => ''])] as $payload) {
+            $this->putJson($url, $payload)->assertOk()->assertExactJson(['proxy_id' => $version]);
+            Process::assertRan(function (PendingProcess $process) use ($device, $payload) {
+                $command = $process->command;
+                $args = json_decode($process->input, true);
+                return is_array($command) && end($command) === '/PopTracker Farm/server/bin/dashboard.php'
+                    && $args['action'] === 'exit_set' && $args['device_id'] === $device
+                    && $args['password'] === $payload['password'] && $args['username'] === $payload['username']
+                    && $args['expected_proxy_id'] === $payload['expected_proxy_id'];
+            });
+        }
+        $this->deleteJson($url, ['expected_proxy_id' => $version])->assertOk();
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) ===
+            ['action' => 'exit_clear', 'device_id' => $device, 'expected_proxy_id' => $version]);
+    }
+
+    public function test_proxy_details_are_readable_by_both_operator_roles(): void
+    {
+        $device = (string) Str::uuid();
+        $url = "/dashboard/phones/devices/$device/proxy";
+        config(['farm.operator_ids' => '401,402', 'farm.developer_ids' => '401']);
+        $proxy = ['proxy_id' => (string) Str::uuid(), 'host' => 'proxy.example', 'port' => 1080, 'username' => 'test', 'ready' => false];
+        Process::fake(fn () => Process::result(output: json_encode(['proxy' => $proxy])));
+        $this->actingAs(User::factory()->make(['id' => 402]))->getJson($url)
+            ->assertOk()->assertExactJson(['proxy' => $proxy]);
+        $this->actingAs(User::factory()->make(['id' => 401]))->getJson($url)->assertOk()->assertExactJson(['proxy' => $proxy]);
+    }
+
     public function test_guest_must_sign_in_for_both_collection_and_technical_operations(): void
     {
         $this->get('/dashboard/phones')->assertRedirect('/');
