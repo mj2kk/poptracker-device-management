@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
 import { DeviceProxyForm } from './farm-device-proxy';
-import { GeoPreview } from './farm-geo-preview';
+import { GeoRunLaunch } from './farm-geo-preview';
 import { ServerCommands } from './farm-production';
 import type { ProductionSnapshot } from './farm-production';
 import { SessionLog, useSessionStream } from './farm-session-log';
@@ -17,14 +17,16 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
     const dialog=useRef<HTMLDialogElement>(null);
     const title=useRef<HTMLHeadingElement>(null);
     const [view,setView]=useState<'device'|'jobs'>('device');
-    const [selected,select]=useState('');
+    const [selected,setSelected]=useState('');
+    const [before,setBefore]=useState<number|null>(null);
+    function select(id:string) { setBefore(null); setSelected(id); }
     const [notice,setNotice]=useState('');
     const [launchIssue,setLaunchIssue]=useState<{message:string;at:string}|null>(null);
     function reportIssue(message:string) { setLaunchIssue({message,at:new Date().toISOString()}); }
     const [serverData,setServerData]=useState<ProductionSnapshot|null>(null);
     const [serverError,setServerError]=useState('');
     const [version,setVersion]=useState(0);
-    const {snapshot,connection}=useSessionStream(device.device_id,selected);
+    const {snapshot,connection}=useSessionStream(device.device_id,selected,before);
     const unavailable=!onlineData || device.status==='revoked';
     useEffect(()=>{
         const el=dialog.current;
@@ -67,7 +69,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
                 <DeviceProxyForm device={device} completed={setNotice}/></section>
         </> : <>
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
-                <GeoPreview offline={unavailable || device.status!=='online'} device={device.device_id}
+                <GeoRunLaunch active={snapshot?.active_geo_run??null} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/>
                 {device.status!=='online' && <p>Для сбора GEO телефон должен быть онлайн.</p>}</section>
             {canDevelop && <details className="pf-workspace-block"><summary>Техническое задание</summary>
@@ -79,7 +81,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
                     refresh={async()=>{await refresh();setVersion(v=>v+1);}}
                     onProblem={reportIssue} onQueued={(message,id)=>{setLaunchIssue(null);select(id??'');setNotice(message);}}/></details>
         </>}
-        </div><SessionLog launchIssue={launchIssue} selected={selected} select={id=>{select(id);setLaunchIssue(null);}} snapshot={snapshot} connection={connection}/>
+        </div><SessionLog before={before} page={(id,cursor)=>{setSelected(id);setBefore(cursor);}} launchIssue={launchIssue} selected={selected} select={id=>{select(id);setLaunchIssue(null);}} snapshot={snapshot} connection={connection}/>
         </div>
     </dialog>;
 }

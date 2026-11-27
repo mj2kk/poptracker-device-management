@@ -5,18 +5,20 @@ import { commandLabels } from './farm-production-view';
 
 type Session = { id: string; type: string; source: 'phone'|'server'; created_at: string; status: string };
 type Observation = {uid: string; vid: string; username: string|null; role: string; region: string|null};
-type Detail = Session & { started_at?: string|null; received_at?: string|null; finished_at?: string|null;
+type Batch = {seq:number; target_count:number; sent_at:string|null; ended_at:string|null; created_at:string;
+    error:string|null; observations:Observation[]|null; known_count:number|null };
+type Detail = Session & { batches?:Batch[]; totals?:{batches:number;answered:number;known:number}; reason?:string|null; started_at?: string|null; received_at?: string|null; finished_at?: string|null;
     error?: string|null; error_code?: string|null; summary?: string|null; observations?: Observation[];
     facts?: Record<string,string|number|boolean>; cursor_position?: number; total?: number|null; written?: number; rejected?: number };
-type Snapshot = { sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
-const names: Record<string,string> = { ...commandLabels, FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев',
+type Snapshot = { active_geo_run?:string|null; sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
+const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев',
     PING:'Проверка связи', GET_DEVICE_STATUS:'Статус устройства', EXECUTE_TEST_TASK:'Тест выполнения', UI_TEST_SCENARIO:'Тест интерфейса', COLLECT_TEST_DATA:'Сбор тестовых данных' };
 const states: Record<string,string> = { queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
     succeeded:'Завершено', completed:'Завершено', failed:'Ошибка', blocked:'Остановлено', cancelled:'Отменено', expired:'Истекло время' };
 const fields: Record<string,string> = { pong:'Ответ на проверку связи',agent_version:'Сборка Farm',model:'Модель',android_version:'Android',
     duration_ms:'Задано, мс',elapsed_ms:'Выполнено за, мс',record_count:'Записей',status:'Состояние',completed:'Выполнено',
     battery_percent:'Заряд, %',is_charging:'На зарядке',comments:'Комментариев',steps:'Шагов' };
-export function useSessionStream(device: string, session: string) {
+export function useSessionStream(device: string, session: string, before:number|null) {
     const [snapshot,setSnapshot] = useState<Snapshot|null>(null);
     const [connection,setConnection] = useState('Подключение…');
     useEffect(() => {
@@ -28,8 +30,10 @@ export function useSessionStream(device: string, session: string) {
         function open() {
             stop();
             if (disposed || document.hidden) return;
-            const query = session ? '?session_id='+encodeURIComponent(session) : '';
-            const stream = new EventSource(base+'/devices/'+encodeURIComponent(device)+'/sessions'+query);
+            const query = new URLSearchParams();
+            if (session) query.set('session_id',session);
+            if (session && before!==null) query.set('before_batch',String(before));
+            const stream = new EventSource(base+'/devices/'+encodeURIComponent(device)+'/sessions?'+query);
             source = stream;
             stream.addEventListener('sessions', e => {
                 if (stream !== source) return;
@@ -51,8 +55,40 @@ export function useSessionStream(device: string, session: string) {
         open();
         document.addEventListener('visibilitychange',visibility);
         return () => { disposed=true; stop(); document.removeEventListener('visibilitychange',visibility); };
-    },[device,session]);
+    },[device,session,before]);
     return {snapshot,connection};
+}
+
+function GeoRunLog({run,before,page}: {run:Detail;before:number|null;page:(id:string,n:number|null)=>void}) {
+    const batches=run.batches??[];
+    const totals=run.totals;
+    const first=batches[0]?.seq??0;
+    return <section className="pf-session-detail">
+        <div className="pf-session-meta"><strong>Сбор GEO по партиям</strong><span>{states[run.status]??run.status}</span></div>
+        {totals && <p>Обработано авторов: {totals.answered}. С GEO: {totals.known}. Без региона: {totals.answered-totals.known}.</p>}
+        <div className="pf-batch-pages">
+            {first>1 && <button className="pf-more" onClick={()=>page(run.id,first)}>Предыдущие партии</button>}
+            {before!==null && <button className="pf-more" onClick={()=>page(run.id,null)}>К последним партиям</button>}
+        </div>
+        {batches.map(b=><section className="pf-batch-log" key={b.seq}>
+            <h3>Партия {b.seq}</h3>
+            <ol className="pf-events">
+                <li><Check size={15}/><span>{b.sent_at?'Передали телефону':'В очереди'} · авторов {b.target_count}, контролей 2</span>
+                    <time>{shortTime(b.sent_at??b.created_at,true)}</time></li>
+                {b.observations && <li><Check size={15}/><span>Ответ записан · с GEO {b.known_count}, без региона {b.target_count-Number(b.known_count)}</span>
+                    <time>{shortTime(b.ended_at,true)}</time></li>}
+                {b.error && <li className="is-problem"><CircleAlert size={15}/><span>{b.error}. Задание удалено из очереди.</span><time>{shortTime(b.ended_at,true)}</time></li>}
+            </ol>
+            {b.observations && <details className="pf-batch-result"><summary>Ответ по авторам и контролям ({b.observations.length})</summary>
+                <ul>{b.observations.map(o=><li key={o.uid}>
+                    <a href={o.username?'https://www.tiktok.com/@'+encodeURIComponent(o.username)+'/video/'+encodeURIComponent(o.vid):'https://www.tiktok.com/share/video/'+encodeURIComponent(o.vid)} target="_blank" rel="noopener noreferrer">
+                        {o.username?'@'+o.username:o.uid}</a> · {o.region??'Нет данных'}{o.role==='control'?' · контроль':''}
+                </li>)}</ul></details>}
+        </section>)}
+        {run.status!=='running' && <section className="pf-session-report"><h3><FileText size={16}/>Отчёт по сессии</h3>
+            <p>{states[run.status]} · {shortTime(run.finished_at??null,true)}</p>
+            <p>{run.reason}</p>{totals && <p>Партий: {totals.batches}. Получены ответы по {totals.answered} авторам.</p>}</section>}
+    </section>;
 }
 
 function SessionDetail({ run }: {run: Detail}) {
@@ -85,7 +121,8 @@ function SessionDetail({ run }: {run: Detail}) {
         {!phone && <p className="pf-server-progress">Обработано {run.cursor_position ?? 0}{run.total!=null?' из '+run.total:''} · записано {run.written??0} · отклонено {run.rejected??0}</p>}
     </div>;
 }
-export function SessionLog({ snapshot, connection, selected, select, launchIssue }: {
+export function SessionLog({ snapshot, connection, selected, select, launchIssue, before, page }: {
+    before:number|null; page:(id:string,n:number|null)=>void;
     launchIssue: {message:string;at:string}|null; snapshot: Snapshot|null; connection:string; selected:string; select:(id:string)=>void;
 }) {
     const sessions=snapshot?.sessions ?? [];
@@ -99,6 +136,6 @@ export function SessionLog({ snapshot, connection, selected, select, launchIssue
             {selected && !options.some(s=>s.id===selected) && <option value={selected}>{selected.slice(0,8)}</option>}
             {options.map(s=><option key={s.id} value={s.id}>{names[s.type]??s.type} · {s.created_at.slice(5,10)} {shortTime(s.created_at)} · {s.id.slice(0,6)}</option>)}
         </select></label>
-        {pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
+        {pinned?.type==='GEO_RUN' ? <GeoRunLog run={pinned} before={before} page={page}/> : pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
     </aside>;
 }

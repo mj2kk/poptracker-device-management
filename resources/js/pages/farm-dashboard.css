@@ -1120,3 +1120,10 @@
 
 .pf-launch-error { margin:14px 0 0; border-left:3px solid #a63a33; padding:7px 10px; background:#fbefed; color:#883029; font-size:14px; }
 .pf-launch-error p { margin:4px 0; }.pf-launch-error time { font-size:12px; }
+
+.pf-batch-log { padding:14px 0; border-top:1px solid #d8e2db; }
+.pf-batch-log .pf-events { margin:5px 0; }
+.pf-batch-result summary { cursor:pointer; font-size:13px; }
+.pf-batch-result li { margin:4px 0; overflow-wrap:anywhere; }
+.pf-batch-result a { color:#285e49; text-decoration:underline; }
+.pf-batch-pages { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0; }

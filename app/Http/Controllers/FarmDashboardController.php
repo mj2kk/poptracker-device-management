@@ -71,7 +71,8 @@ final class FarmDashboardController extends Controller
     public function deviceSessions(Request $request, string $device): StreamedResponse
     {
         abort_unless(self::allowed($request), 403);
-        $query = $request->validate(['session_id' => ['sometimes', 'uuid']]);
+        $query = $request->validate(['session_id' => ['required_with:before_batch','uuid'], 'before_batch' => ['sometimes','integer','min:2','max:4294967295']]);
+        if (isset($query['before_batch'])) { $query['before_batch']=(int)$query['before_batch']; }
         $input = ['action' => 'device_sessions', 'device_id' => strtolower($device),
             'technical' => self::canDevelop($request), ...$query];
         $initial = $this->farm($request, $input);
@@ -175,6 +176,10 @@ final class FarmDashboardController extends Controller
     public function submit(Request $request): JsonResponse
     {
         abort_unless(self::allowed($request), 403);
+        if ($request->input('type') === 'VALIDATE_GEO' && $request->input('mode') === 'continuous') {
+            $intent = $request->validate(['device_id'=>['required','uuid'], 'request_id'=>['required','uuid:4']]);
+            return response()->json($this->farm($request,['action'=>'geo_run_start',...$intent]),201);
+        }
         if ($request->input('type') === 'VALIDATE_GEO' && $request->has('scope_sha256')) {
             $geo = $request->validate([
                 'device_id' => ['required', 'uuid'], 'request_id' => ['required', 'uuid:4'],

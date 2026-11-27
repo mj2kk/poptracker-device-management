@@ -11,6 +11,19 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_operator_starts_continuous_geo_without_a_preview_or_client_supplied_authors(): void
+    {
+        config(['farm.operator_ids'=>'402']);
+        $device=(string)Str::uuid();
+        $id=(string)Str::uuid();
+        Process::fake(fn()=>Process::result(output:json_encode(['run_id'=>$id,'status'=>'running'])));
+        $data=['device_id'=>$device,'request_id'=>$id,'type'=>'VALIDATE_GEO','mode'=>'continuous','selected'=>['untrusted']];
+        $this->postJson('/dashboard/phones/production/jobs',$data)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id'=>402]))->postJson('/dashboard/phones/production/jobs',$data)
+            ->assertCreated()->assertJsonPath('run_id',$id);
+        Process::assertRan(fn(PendingProcess $p)=>json_decode($p->input,true)===['action'=>'geo_run_start','device_id'=>$device,'request_id'=>$id]);
+    }
+
     public function test_session_stream_is_device_scoped_and_uses_server_permissions(): void
     {
         $device = (string) Str::uuid();
