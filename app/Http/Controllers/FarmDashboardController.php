@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
@@ -96,13 +97,28 @@ final class FarmDashboardController extends Controller
         ]));
     }
 
+    private function geoSampleKey(Request $request, string $hash): string
+    {
+        return 'farm:geo-sample:'.$request->user()->getAuthIdentifier().':'.$hash;
+    }
+
     public function production(Request $request): JsonResponse
     {
         abort_unless(self::allowed($request), 403);
         if ($request->has('preview')) {
-            $request->validate(['preview' => ['required', 'string', 'in:geo'], 'type' => ['required', 'string', 'in:VALIDATE_GEO']]);
+            $query = $request->validate([
+                'preview' => ['required', 'in:geo'], 'type' => ['required', 'in:VALIDATE_GEO'],
+                'previous_scope' => ['sometimes', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            ]);
+            $previous = isset($query['previous_scope'])
+                ? Cache::get($this->geoSampleKey($request, $query['previous_scope']), []) : [];
+            $sample = $this->farm($request, ['action' => 'geo_preview', 'previous' => $previous]);
+            if ($sample['targets']) {
+                Cache::put($this->geoSampleKey($request, $sample['scope_sha256']),
+                    array_column($sample['targets'], 'author_uid'), now()->addHour());
+            }
 
-            return response()->json($this->farm($request, ['action' => 'geo_preview']));
+            return response()->json($sample)->header('Cache-Control', 'private, no-store');
         }
 
         $filters = $request->validate(['type' => ['nullable', 'string', 'max:32'], 'status' => ['nullable', 'string', 'max:16']]);
@@ -119,7 +135,9 @@ final class FarmDashboardController extends Controller
                 'scope_sha256' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
             ]);
 
-            return response()->json($this->farm($request, ['action' => 'fresh_geo_submit', ...$geo]), 201);
+            $selected = Cache::get($this->geoSampleKey($request, $geo['scope_sha256']), []);
+
+            return response()->json($this->farm($request, ['action' => 'fresh_geo_submit', ...$geo, 'selected' => $selected]), 201);
         }
         $input = $request->validate([
             'type' => ['required', 'string', 'in:IMPORT_FEED,VALIDATE_GEO,DISCOVER_VIDEOS,REFRESH_METRICS,COLLECT_COMMENTS'],

@@ -35,7 +35,9 @@ export function GeoPreview({ offline }: { offline: boolean }) {
         setError('');
         const timer = window.setTimeout(() => controller.abort(), 17000);
         try {
-            const data = await api<Preview>(base + '/production?type=VALIDATE_GEO&preview=geo', { signal: controller.signal });
+            const query = new URLSearchParams({ type: 'VALIDATE_GEO', preview: 'geo' });
+            if (sample?.scope_sha256) query.set('previous_scope', sample.scope_sha256);
+            const data = await api<Preview>(base + '/production?' + query, { signal: controller.signal });
             if (active.current === controller) {
                 const readyDevices = data.ready_devices ?? [];
                 setSample({ ...data, ready_devices: readyDevices });
@@ -72,17 +74,16 @@ export function GeoPreview({ offline }: { offline: boolean }) {
         } finally { sending.current = false; setBusy(false); }
     }
 
-    const known = sample?.targets.filter(row => row.geo_observation?.region).length ?? 0;
     return <section className="pf-geo-preview" aria-labelledby="pf-geo-preview-title">
         <h3 id="pf-geo-preview-title">Выборка для замера на телефоне</h3>
-        <p className="pf-command-description">Farm подберёт до 10 авторов из очереди и их ролики.
+        <p className="pf-command-description">Farm случайно выберет до 10 авторов без кода страны и по одному их ролику.
             Для проверки кода региона используются два контрольных аккаунта.</p>
         <button type="button" className="pf-btn" disabled={offline || busy} onClick={() => void prepare()}>
             {busy && !sending.current ? 'Подбираем авторов…' : sample ? 'Обновить выборку' : 'Подготовить выборку'}
         </button>
         {error && <p role="alert" className="pf-detail-reason">{error}</p>}
         {sample && <>
-            <p role="status"><strong>Регион получен для {known} из {sample.targets.length} авторов.</strong> Данные на {shortTime(sample.prepared_at)}.</p>
+            <p role="status"><strong>{sample.targets.length ? `Авторов в выборке: ${sample.targets.length}.` : 'Авторы без кода страны с доступным роликом закончились.'}</strong> Данные на {shortTime(sample.prepared_at)}.</p>
             {!sample.ready_devices.length && <p className="pf-detail-reason">Запуск недоступен. Ни один телефон Farm не сообщил о доступе к User.region.</p>}
             {sample.targets.length > 0 && <div className="pf-geo-list">
                 <table aria-label="Регионы выбранных авторов"><thead><tr><th scope="col">Автор</th><th scope="col">Регион аккаунта</th></tr></thead>

@@ -114,7 +114,7 @@ class FarmDashboardTest extends TestCase
         $this->getJson('/dashboard/phones/production?type=IMPORT_FEED&preview=geo')->assertUnprocessable();
         Process::fake(fn () => Process::result(output: '{"targets":[],"controls":[]}'));
         $this->getJson($url)->assertOk()->assertExactJson(['targets' => [], 'controls' => []]);
-        Process::assertRan(fn (PendingProcess $process) => json_decode($process->input, true) === ['action' => 'geo_preview']);
+        Process::assertRan(fn (PendingProcess $process) => json_decode($process->input, true) === ['action' => 'geo_preview', 'previous' => []]);
     }
 
     public function test_fresh_geo_submission_uses_only_the_prepared_scope_and_operator_device(): void
@@ -123,14 +123,25 @@ class FarmDashboardTest extends TestCase
         $url = '/dashboard/phones/production/jobs';
         $geo = ['device_id' => (string) Str::uuid(), 'request_id' => (string) Str::uuid(), 'scope_sha256' => str_repeat('a', 64)];
         $input = ['type' => 'VALIDATE_GEO'] + $geo;
-        Process::fake(fn () => Process::result(output: '{"status":"queued"}'));
+        $selected = ['7710000000000000001', '7710000000000000002'];
+        Process::fake(function (PendingProcess $process) use ($selected, $geo) {
+            $input = json_decode($process->input, true);
+
+            return Process::result(output: json_encode($input['action'] === 'geo_preview'
+                ? ['scope_sha256' => $geo['scope_sha256'], 'targets' => array_map(fn ($uid) => ['author_uid' => $uid], $selected)]
+                : ['status' => 'queued']));
+        });
         $this->postJson($url, $input)->assertUnauthorized();
         $this->actingAs(User::factory()->make(['id' => 402]))->postJson($url, $input)->assertForbidden();
         $this->actingAs(User::factory()->make(['id' => 401]));
         $this->postJson($url, ['scope_sha256' => 'bad'] + $input)->assertUnprocessable();
         Process::assertNothingRan();
-        $this->postJson($url, $input + ['members' => ['injected']])->assertCreated();
-        Process::assertRan(fn (PendingProcess $process) => json_decode($process->input, true) === ['action' => 'fresh_geo_submit', ...$geo]);
+        $preview = '/dashboard/phones/production?type=VALIDATE_GEO&preview=geo';
+        $this->getJson($preview)->assertOk();
+        $this->getJson($preview.'&previous_scope='.$geo['scope_sha256'])->assertOk();
+        Process::assertRan(fn (PendingProcess $process) => json_decode($process->input, true) === ['action' => 'geo_preview', 'previous' => $selected]);
+        $this->postJson($url, $input + ['selected' => ['injected']])->assertCreated();
+        Process::assertRan(fn (PendingProcess $process) => json_decode($process->input, true) === ['action' => 'fresh_geo_submit', ...$geo, 'selected' => $selected]);
     }
 
     public function test_developer_with_operator_access_can_use_the_existing_technical_form(): void
