@@ -253,7 +253,9 @@ function FarmPanel({
     const online = devices.filter((d) => d.status === 'online').length,
         lit = devices.filter((d) => d.status === 'online' && d.screen_on === true).length;
     const pendingEnrollments=canDevelop && live ? data?.pending_enrollments??[] : [];
-    const pendingCard=pendingEnrollments.find(entry=>entry.device_id===openedId);
+    const newPhones=pendingEnrollments.filter(entry=>!devices.some(d=>d.device_id===entry.device_id));
+    const pendingCard=newPhones.find(entry=>entry.device_id===openedId);
+    const openedEnrollment=pendingEnrollments.find(entry=>entry.device_id===openedId);
     const deviceSection = (
         <section className="pf-devices">
             <div className="pf-section-head">
@@ -285,7 +287,7 @@ function FarmPanel({
                     />
                 ))}
             </section>
-            {pendingEnrollments.map(entry=><button type="button" className="pf-enroll-pending" key={entry.device_id}
+            {newPhones.map(entry=><button type="button" className="pf-enroll-pending" key={entry.device_id}
                 onClick={()=>setOpenedId(entry.device_id)} aria-haspopup="dialog"><span><strong>{entry.display_name}</strong>
                 <small>Ожидает привязки</small></span><ChevronRight size={17} aria-hidden="true"/></button>)}
             {!devices.length && !pendingEnrollments.length && (
@@ -448,7 +450,7 @@ function FarmPanel({
             </main>
             {pendingCard && <PendingEnrollmentDialog key={pendingCard.device_id} entry={pendingCard} close={()=>setOpenedId(null)}/>}
             {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}
-                device={d} onlineData={live} canDevelop={canDevelop} production={production}
+                device={d} onlineData={live} canDevelop={canDevelop} production={production} enrollmentExpiresAt={openedEnrollment?.expires_at}
                 close={() => setOpenedId(null)} refresh={refresh} />)}
         </div>
     );

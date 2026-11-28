@@ -2,6 +2,7 @@ import { ClipboardList, Network, Smartphone, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
+import { EnrollmentCode } from './farm-enrollment-code';
 import { DeviceProxyForm } from './farm-device-proxy';
 import { GeoRunLaunch } from './farm-geo-preview';
 import { ServerCommands } from './farm-production';
@@ -10,9 +11,9 @@ import { SessionLog, useSessionStream } from './farm-session-log';
 import { TechnicalTask } from './farm-technical-task';
 
 const statuses: Record<string,string>={online:'Онлайн',offline:'Офлайн',registered:'Зарегистрирован',revoked:'Доступ отозван'};
-export function DeviceWorkspace({ device, onlineData, canDevelop, production, close, refresh }: {
+export function DeviceWorkspace({ device, onlineData, canDevelop, production, enrollmentExpiresAt, close, refresh }: {
     device: Device; onlineData: boolean; canDevelop: boolean; production: ProductionSnapshot|null;
-    close:()=>void; refresh:()=>Promise<void>;
+    enrollmentExpiresAt?:string; close:()=>void; refresh:()=>Promise<void>;
 }) {
     const dialog=useRef<HTMLDialogElement>(null);
     const title=useRef<HTMLHeadingElement>(null);
@@ -64,8 +65,12 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
                 ['Система','Android '+device.android_version],['Сборка агента','Farm '+device.agent_version],
                 ['Последняя связь',shortTime(device.last_seen_at,true)],['Заряд',device.battery_percent===null?'—':device.battery_percent+'%'],
                 ['ID устройства',device.device_id],
-                ['Привязка Farm',device.status==='revoked'?'Доступ отозван':'Телефон привязан'],
+                ['Привязка Farm',device.status==='revoked'?'Доступ отозван':enrollmentExpiresAt?'Ожидает повторной привязки':device.status==='online'&&onlineData?'Приложение на связи':'Зарегистрирован на сервере'],
             ].map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
+            {canDevelop && enrollmentExpiresAt && <section className="pf-workspace-block">
+                <h2>Повторная привязка Farm</h2>
+                <EnrollmentCode key={enrollmentExpiresAt} device={device.device_id} expiresAt={enrollmentExpiresAt}/>
+            </section>}
             <section className="pf-workspace-block"><h2><Network size={17}/>Прокси SOCKS5</h2>
                 <DeviceProxyForm device={device} completed={setNotice}/></section>
         </> : <>
