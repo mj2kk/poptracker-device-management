@@ -68,6 +68,14 @@ final class FarmDashboardController extends Controller
             'type' => $v['type'], 'payload' => (object) $v['payload']]), 201);
     }
 
+    public function revealEnrollment(Request $request, string $device): JsonResponse
+    {
+        abort_unless(self::canDevelop($request), 403);
+        $receipt=$this->farm($request,['action'=>'enrollment_reveal','device_id'=>strtolower($device)]);
+        return response()->json(['code'=>$receipt['code'],'expires_at'=>$receipt['expires_at']])
+            ->header('Cache-Control','private, no-store');
+    }
+
     public function deviceSessions(Request $request, string $device): StreamedResponse
     {
         abort_unless(self::allowed($request), 403);

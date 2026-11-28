@@ -64,6 +64,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, cl
                 ['Система','Android '+device.android_version],['Сборка агента','Farm '+device.agent_version],
                 ['Последняя связь',shortTime(device.last_seen_at,true)],['Заряд',device.battery_percent===null?'—':device.battery_percent+'%'],
                 ['ID устройства',device.device_id],
+                ['Привязка Farm',device.status==='revoked'?'Доступ отозван':'Телефон привязан'],
             ].map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
             <section className="pf-workspace-block"><h2><Network size={17}/>Прокси SOCKS5</h2>
                 <DeviceProxyForm device={device} completed={setNotice}/></section>

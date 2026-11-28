@@ -1135,3 +1135,11 @@
 .pf-geo-toggle.is-running:hover:enabled { background:#ffdf83; }
 .pf-geo-toggle.is-draining { background:#e5e7eb; border-color:#c5cad3; color:#414956; }
 .pf-geo-toggle:disabled { cursor:default; }
+
+.pf-enroll-pending { display:inline-flex; align-items:center; gap:1rem; padding:.65rem 1rem; margin:.6rem .5rem 0 0; border:1px solid #dce4df; border-radius:10px; background:#fff; text-align:start; cursor:pointer; }
+.pf-enroll-pending small,.pf-enroll-code small { display:block; color:#53665e; }
+.pf-enroll-dialog { max-width:34rem; }
+.pf-enroll-body { padding:1.4rem; }
+.pf-enroll-line { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-bottom:.3rem; }
+.pf-enroll-value { font-family:ui-monospace,monospace; margin-inline-start:auto; }
+.pf-enroll-line .pf-round-button { width:32px; height:32px; }

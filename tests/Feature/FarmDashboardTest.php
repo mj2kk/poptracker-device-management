@@ -11,6 +11,21 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_enrollment_reveal_requires_technical_access_and_is_not_cached(): void
+    {
+        config(['farm.operator_ids'=>'401,402','farm.developer_ids'=>'402']);
+        $id=(string)Str::uuid();
+        $url='/dashboard/phones/devices/'.$id.'/enrollment/reveal';
+        $body=['code'=>'1234567890ABCDEF','expires_at'=>'2030-01-01T12:00:00Z'];
+        Process::fake(fn()=>Process::result(output:json_encode($body)));
+        $this->postJson($url)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id'=>401]))->postJson($url)->assertForbidden();
+        Process::assertNothingRan();
+        $r=$this->actingAs(User::factory()->make(['id'=>402]))->postJson($url)->assertOk()->assertExactJson($body);
+        $this->assertStringContainsString('no-store',$r->headers->get('Cache-Control'));
+        Process::assertRan(fn(PendingProcess $p)=>json_decode($p->input,true)===['action'=>'enrollment_reveal','device_id'=>$id]);
+    }
+
     public function test_operator_starts_continuous_geo_without_a_preview_or_client_supplied_authors(): void
     {
         config(['farm.operator_ids'=>'402']);

@@ -24,6 +24,7 @@ const icons: Record<string, typeof Radio> = {
 
 type OverviewField = typeof metrics[number]['key'] | 'observations' | 'ai_selected' | 'commented_videos';
 export type ProductionSnapshot = {
+    pending_enrollments?:import('./farm-enrollment-code').PendingEnrollment[];
     sampled_at: string; summary_at: string | null; devices: Device[];
     overview: Record<OverviewField, number | null>;
     status: Record<JobState, number> & { paused: boolean; last_success_at: string | null };

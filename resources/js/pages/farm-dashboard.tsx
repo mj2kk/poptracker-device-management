@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DeviceWorkspace } from './farm-device-workspace';
+import { PendingEnrollmentDialog } from './farm-enrollment-code';
+import type { PendingEnrollment } from './farm-enrollment-code';
 import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
 import { CollectionPanel, commandLabels } from './farm-production';
@@ -31,7 +33,7 @@ type Task = {
     created_at: string;
     error_code: string | null;
 };
-type Snapshot = { devices: Device[]; tasks: Task[]; sampled_at: string };
+type Snapshot = { pending_enrollments?:PendingEnrollment[]; devices: Device[]; tasks: Task[]; sampled_at: string };
 const types: Record<string, string> = {
     PING: 'Проверка связи',
     GET_DEVICE_STATUS: 'Статус устройства',
@@ -250,6 +252,8 @@ function FarmPanel({
         live = !!data && !error;
     const online = devices.filter((d) => d.status === 'online').length,
         lit = devices.filter((d) => d.status === 'online' && d.screen_on === true).length;
+    const pendingEnrollments=canDevelop && live ? data?.pending_enrollments??[] : [];
+    const pendingCard=pendingEnrollments.find(entry=>entry.device_id===openedId);
     const deviceSection = (
         <section className="pf-devices">
             <div className="pf-section-head">
@@ -281,7 +285,10 @@ function FarmPanel({
                     />
                 ))}
             </section>
-            {!devices.length && (
+            {pendingEnrollments.map(entry=><button type="button" className="pf-enroll-pending" key={entry.device_id}
+                onClick={()=>setOpenedId(entry.device_id)} aria-haspopup="dialog"><span><strong>{entry.display_name}</strong>
+                <small>Ожидает привязки</small></span><ChevronRight size={17} aria-hidden="true"/></button>)}
+            {!devices.length && !pendingEnrollments.length && (
                 <p className="pf-empty">
                     {data
                         ? 'Зарегистрированных устройств пока нет.'
@@ -439,6 +446,7 @@ function FarmPanel({
                     </CollectionPanel>
                 )}
             </main>
+            {pendingCard && <PendingEnrollmentDialog key={pendingCard.device_id} entry={pendingCard} close={()=>setOpenedId(null)}/>}
             {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}
                 device={d} onlineData={live} canDevelop={canDevelop} production={production}
                 close={() => setOpenedId(null)} refresh={refresh} />)}
