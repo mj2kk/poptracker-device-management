@@ -4,7 +4,7 @@ import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
 import { EnrollmentCode } from './farm-enrollment-code';
 import { DeviceProxyForm } from './farm-device-proxy';
-import { RunLaunch } from './farm-geo-preview';
+import { isPublicationClaimError, RunLaunch } from './farm-geo-preview';
 import { ServerCommands } from './farm-production';
 import type { ProductionSnapshot } from './farm-production';
 import { SessionLog, useSessionStream } from './farm-session-log';
@@ -28,6 +28,10 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
     const [serverError,setServerError]=useState('');
     const [version,setVersion]=useState(0);
     const {snapshot,connection}=useSessionStream(device.device_id,selected,before);
+    const publicationReady=snapshot?.publication_capability_ready;
+    useEffect(()=>{
+        if (publicationReady) setLaunchIssue(previous=>previous && isPublicationClaimError(previous.message) ? null : previous);
+    },[publicationReady]);
     const unavailable=!onlineData || device.status==='revoked';
     useEffect(()=>{
         const el=dialog.current;
@@ -78,7 +82,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
                 <RunLaunch type="VALIDATE_GEO" control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/></section>
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор ссылок на ролики авторов</h2>
-                <RunLaunch type="PUBLICATION_LINK_V1" control={snapshot?.publication_control}
+                <RunLaunch type="PUBLICATION_LINK_V1" control={snapshot?.publication_control} capabilityReady={publicationReady}
                     paused={!!(production??serverData)?.status.paused} proxyReady={snapshot?.proxy_ready??null}
                     device={device.device_id} offline={unavailable || device.status!=='online'}
                     created={created} onProblem={reportIssue}/></section>

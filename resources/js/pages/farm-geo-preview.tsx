@@ -3,9 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { base, FarmHttpError, post } from './farm-api';
 import type { RunControl } from './farm-session-log';
 
-export function RunLaunch({ type, offline, paused, device, proxyReady, control, created, onProblem }: {
+export function isPublicationClaimError(message: string) {
+    return message.startsWith('Телефон не подтвердил сбор ссылки.') || message === 'Ожидаем свежий запрос задания от телефона.';
+}
+
+export function RunLaunch({ type, offline, paused, device, proxyReady, capabilityReady, control, created, onProblem }: {
     type: 'VALIDATE_GEO' | 'PUBLICATION_LINK_V1';
-    offline: boolean; paused: boolean; device: string; proxyReady: boolean | null;
+    offline: boolean; paused: boolean; device: string; proxyReady: boolean | null; capabilityReady?: boolean;
     control: RunControl | null | undefined; created: (id: string,message:string) => void; onProblem: (message: string) => void;
 }) {
     const [busy,setBusy] = useState(false);
@@ -17,6 +21,9 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, control, 
     const collection = geo ? 'сбор GEO' : 'сбор ссылок';
     const key = (geo ? 'farm.geo.run.' : 'farm.publication.run.') + device;
 
+    useEffect(() => {
+        if (capabilityReady) setError(previous => isPublicationClaimError(previous) ? '' : previous);
+    }, [capabilityReady]);
     const confirmedId = control?.run_id;
     useEffect(() => {
         if (!confirmedId) return;
@@ -34,7 +41,7 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, control, 
     const draining=current?.state==='pausing';
     const suspended=current?.state==='paused';
     const mode=running?'pause':suspended?'resume':'continuous';
-    const disabled=busy || control===undefined || draining || (!running && (offline || paused || proxyReady===false));
+    const disabled=busy || control===undefined || draining || (!running && (offline || paused || proxyReady===false || capabilityReady===false));
     const label=draining?'Ждём последний ответ':running?'Поставить на паузу':suspended?'Продолжить '+collection:'Запустить '+collection;
     function clearIntent() {
         intent.current=null;
@@ -78,7 +85,8 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, control, 
     const reason = draining ? 'Телефон завершает выданное задание. Ответ появится в журнале.'
         : running ? (geo ? 'Сбор идёт. Можно остановиться после текущей партии.' : 'Сбор идёт. Пауза дождётся ответа по текущему автору.')
         : offline ? 'Для запуска телефон должен быть онлайн.'
-        : paused ? 'Очередь Farm приостановлена.' : proxyReady===false ? 'Телефон ещё не подтвердил назначенный прокси.' : '';
+        : paused ? 'Очередь Farm приостановлена.' : proxyReady===false ? 'Телефон ещё не подтвердил назначенный прокси.'
+        : capabilityReady===false ? 'Ждём подтверждения сбора ссылок от Farm. Кнопка включится автоматически. Если ожидание затянулось, проверьте службу «Farm · Ссылка на ролик» на телефоне.' : '';
     return <section className="pf-geo-preview">
         <p>{geo ? 'До 10 авторов без GEO за раз. Следующая партия отправится после ответа.'
             : 'Сервер выбирает по одному автору из базы, для которого ещё нет ссылки. Телефон возвращает ссылку на первый ролик.'}</p>

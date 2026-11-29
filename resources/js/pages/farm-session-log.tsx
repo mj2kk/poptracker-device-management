@@ -24,7 +24,7 @@ function isPublicationRun(run:Detail|PublicationRun): run is PublicationRun {
     return run.type==='PUBLICATION_RUN';
 }
 type Snapshot = {
-    geo_control:RunControl|null; publication_control?:RunControl|null; active_geo_run?:string|null;
+    geo_control:RunControl|null; publication_control?:RunControl|null; publication_capability_ready?:boolean; active_geo_run?:string|null;
     sessions:Session[]; selected:Detail|PublicationRun|null; proxy_ready:boolean|null;
 };
 const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев', PUBLICATION_LINK_V1:'Ссылка на ролик', PUBLICATION_RUN:'Сбор ссылок на ролики авторов',
