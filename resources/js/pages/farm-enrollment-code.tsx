@@ -7,43 +7,57 @@ type RevealedCode = {code:string; expires_at:string};
 // Keep the code outside DOM attributes and browser storage while it is hidden.
 export type PendingEnrollment = {device_id:string; display_name:string; expires_at:string};
 
-export function EnrollmentCode({device,expiresAt}:{device:string;expiresAt:string}) {
-    const url=base+'/devices/'+encodeURIComponent(device)+'/enrollment/reveal';
-    const [shown,setShown]=useState<RevealedCode|null>(null);
+export function EnrollmentCode({device,expiresAt,sampledAt}:{device:string;expiresAt?:string;sampledAt?:string}) {
+    const [shown,setShown]=useState<(RevealedCode & {snapshot?:string})|null>(null);
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
-    const generation=useRef(0);
-    const expired=Date.parse(expiresAt)<=Date.now();
     const [,updateClock]=useState(0);
+    const generation=useRef(0);
+    const snapshot=useRef(sampledAt);
+    useEffect(()=>{snapshot.current=sampledAt;},[sampledAt]);
     useEffect(()=>{
-        function hide() { generation.current++; setShown(null); setBusy(false); }
-        function visibility() { if (document.hidden) hide(); }
-        hide();
-        setError('');
+        function visibility() {
+            if (document.hidden) { generation.current++; setShown(null); setBusy(false); }
+        }
         document.addEventListener('visibilitychange',visibility);
-        const timer=window.setTimeout(()=>{hide();updateClock(n=>n+1);},Math.max(0,Date.parse(expiresAt)-Date.now()));
-        return ()=>{generation.current++;window.clearTimeout(timer);document.removeEventListener('visibilitychange',visibility);};
-    },[url,expiresAt]);
+        return ()=>{generation.current++;document.removeEventListener('visibilitychange',visibility);};
+    },[device]);
+
+    // A newer roster notices redemption or replacement while the eye is open.
+    const invalidated=!!shown && sampledAt!==shown.snapshot && expiresAt!==shown.expires_at;
+    useEffect(()=>{if (invalidated) setShown(null);},[invalidated]);
+    const deadline=shown?.expires_at??expiresAt;
+    const expired=deadline!==undefined && Date.parse(deadline)<=Date.now();
+    useEffect(()=>{
+        if (!deadline) return;
+        const timer=window.setTimeout(()=>{setShown(null);updateClock(n=>n+1);},Math.max(0,Date.parse(deadline)-Date.now()));
+        return ()=>window.clearTimeout(timer);
+    },[deadline]);
+    const visible=shown && !expired && !invalidated;
+    const initialExpired=sampledAt===undefined && expired;
     async function toggle() {
-        if (shown) {setShown(null);return;}
-        if (busy || expired) return;
+        if (visible) {setShown(null);return;}
+        if (busy || initialExpired) return;
         const request=++generation.current;
         setError('');setBusy(true);
         try {
-            const reply=await post<RevealedCode>(url,{});
-            if (generation.current===request && !document.hidden && Date.parse(reply.expires_at)>Date.now()) setShown(reply);
+            const reply=await post<RevealedCode>(base+'/devices/'+encodeURIComponent(device)+'/enrollment/reveal',{});
+            if (generation.current!==request || document.hidden) return;
+            if (Date.parse(reply.expires_at)>Date.now()) setShown({...reply,snapshot:snapshot.current});
+            else setError('Срок действия кода истёк. Откройте код ещё раз.');
         } catch (e) {
             if (generation.current===request) setError(e instanceof Error?e.message:'Не удалось открыть код.');
         } finally { if (generation.current===request) setBusy(false); }
     }
     return <div className="pf-enroll-code">
         <div className="pf-enroll-line"><span>Код привязки</span>
-            <output aria-label="Код привязки" className="pf-enroll-value">{shown&&!expired?shown.code:'•••• •••• •••• ••••'}</output>
-            <button type="button" className="pf-round-button" aria-label={shown?'Скрыть код привязки':'Показать код привязки'}
-                aria-pressed={!!shown} disabled={busy||expired} onClick={()=>void toggle()}>
-                {shown?<EyeOff size={17}/>:<Eye size={17}/>}
+            <output aria-label="Код привязки" className="pf-enroll-value">{visible?shown.code:'•••• •••• •••• ••••'}</output>
+            <button type="button" className="pf-round-button" aria-label={visible?'Скрыть код привязки':'Показать код привязки'}
+                aria-pressed={!!visible} disabled={busy||initialExpired} onClick={()=>void toggle()}>
+                {visible?<EyeOff size={17}/>:<Eye size={17}/>}
             </button></div>
-        <small>{expired?'Срок действия кода истёк.':'Введите в приложении Farm до '+shortTime(expiresAt,true)+'.'}</small>
+        <small>{deadline && !expired?'Введите в приложении Farm до '+shortTime(deadline,true)+'.':
+            initialExpired?'Срок действия кода истёк.':'Если приложение просит код, откройте его и введите в Farm.'}</small>
         {error&&<p role="alert">{error}</p>}
     </div>;
 }

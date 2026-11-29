@@ -11,9 +11,9 @@ import { SessionLog, useSessionStream } from './farm-session-log';
 import { TechnicalTask } from './farm-technical-task';
 
 const statuses: Record<string,string>={online:'Онлайн',offline:'Офлайн',registered:'Зарегистрирован',revoked:'Доступ отозван'};
-export function DeviceWorkspace({ device, onlineData, canDevelop, production, enrollmentExpiresAt, close, refresh }: {
+export function DeviceWorkspace({ device, onlineData, canDevelop, production, enrollmentExpiresAt, sampledAt, close, refresh }: {
     device: Device; onlineData: boolean; canDevelop: boolean; production: ProductionSnapshot|null;
-    enrollmentExpiresAt?:string; close:()=>void; refresh:()=>Promise<void>;
+    enrollmentExpiresAt?:string; sampledAt:string; close:()=>void; refresh:()=>Promise<void>;
 }) {
     const dialog=useRef<HTMLDialogElement>(null);
     const title=useRef<HTMLHeadingElement>(null);
@@ -67,9 +67,9 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
                 ['ID устройства',device.device_id],
                 ['Привязка Farm',device.status==='revoked'?'Доступ отозван':enrollmentExpiresAt?'Ожидает повторной привязки':device.status==='online'&&onlineData?'Приложение на связи':'Зарегистрирован на сервере'],
             ].map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
-            {canDevelop && enrollmentExpiresAt && <section className="pf-workspace-block">
+            {canDevelop && device.status!=='revoked' && <section className="pf-workspace-block">
                 <h2>Повторная привязка Farm</h2>
-                <EnrollmentCode key={enrollmentExpiresAt} device={device.device_id} expiresAt={enrollmentExpiresAt}/>
+                <EnrollmentCode key={device.device_id} device={device.device_id} expiresAt={enrollmentExpiresAt} sampledAt={sampledAt}/>
             </section>}
             <section className="pf-workspace-block"><h2><Network size={17}/>Прокси SOCKS5</h2>
                 <DeviceProxyForm device={device} completed={setNotice}/></section>

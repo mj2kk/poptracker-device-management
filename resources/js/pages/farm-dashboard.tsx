@@ -450,7 +450,7 @@ function FarmPanel({
             </main>
             {pendingCard && <PendingEnrollmentDialog key={pendingCard.device_id} entry={pendingCard} close={()=>setOpenedId(null)}/>}
             {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}
-                device={d} onlineData={live} canDevelop={canDevelop} production={production} enrollmentExpiresAt={openedEnrollment?.expires_at}
+                device={d} onlineData={live} canDevelop={canDevelop} production={production} enrollmentExpiresAt={openedEnrollment?.expires_at} sampledAt={data!.sampled_at}
                 close={() => setOpenedId(null)} refresh={refresh} />)}
         </div>
     );
