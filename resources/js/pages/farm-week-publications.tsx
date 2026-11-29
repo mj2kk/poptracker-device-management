@@ -143,7 +143,7 @@ export function WeekPublicationLog({run,stateLabel,before,page}:{
                 <div><dt>Видео из обхода профилей</dt><dd>{run.totals.links}</dd></div>
                 <div><dt>Проверено авторов полностью</dt><dd>{run.totals.completed}</dd></div>
                 <div><dt>Пропущено авторов</dt><dd>{run.totals.skipped}</dd></div>
-                {run.totals.partial>0 && <div><dt>Из пропущенных со ссылками</dt><dd>{run.totals.partial}</dd></div>}
+                {run.totals.partial>0 && <div><dt>Из них проверены частично</dt><dd>{run.totals.partial}</dd></div>}
             </dl>
             {terminal && run.skip_reasons.length>0 && <details className="pf-batch-result" open>
                 <summary>Причины пропуска авторов</summary>
