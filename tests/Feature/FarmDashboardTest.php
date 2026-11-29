@@ -35,6 +35,36 @@ class FarmDashboardTest extends TestCase
         ]);
     }
 
+    public function test_operator_controls_publication_runs_without_supplying_candidate_authors(): void
+    {
+        config(['farm.operator_ids' => '402', 'farm.developer_ids' => '']);
+        $device = (string) Str::uuid();
+        $id = (string) Str::uuid();
+        $url = '/dashboard/phones/production/jobs';
+        $base = ['type' => 'PUBLICATION_LINK_V1', 'device_id' => $device];
+        $start = $base + ['mode' => 'continuous', 'request_id' => $id];
+        $pause = $base + ['mode' => 'pause', 'run_id' => $id, 'revision' => 0];
+        Process::fake(fn () => Process::result(output: json_encode(['run_id' => $id, 'state' => 'running', 'revision' => 0])));
+        $this->postJson($url, $start)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->postJson($url, $pause)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]));
+        $this->postJson($url, ['request_id' => 'invalid'] + $start)->assertUnprocessable();
+        $this->postJson($url, ['run_id' => 'invalid'] + $pause)->assertUnprocessable();
+        $this->postJson($url, ['revision' => -1] + $pause)->assertUnprocessable();
+        Process::assertNothingRan();
+        $this->postJson($url, $start + ['username' => 'unused'])->assertCreated()->assertJsonPath('run_id', $id);
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) === [
+            'action' => 'publication_run_start', 'device_id' => $device, 'request_id' => $id,
+        ]);
+        foreach (['pause', 'resume'] as $mode) {
+            $this->postJson($url, ['mode' => $mode] + $pause)->assertOk();
+            Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) === [
+                'action' => 'publication_run_control', 'device_id' => $device, 'run_id' => $id,
+                'mode' => $mode, 'revision' => 0,
+            ]);
+        }
+    }
+
     public function test_enrollment_reveal_requires_technical_access_and_is_not_cached(): void
     {
         config(['farm.operator_ids'=>'401,402','farm.developer_ids'=>'402']);

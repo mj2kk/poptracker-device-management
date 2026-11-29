@@ -11,9 +11,23 @@ type Batch = {control_count:number; task_status:string|null; seq:number; target_
 type Detail = Session & { batches?:Batch[]; totals?:{batches:number;answered:number;known:number}; reason?:string|null; started_at?: string|null; received_at?: string|null; finished_at?: string|null;
     error?: string|null; error_code?: string|null; summary?: string|null; observations?: Observation[];
     facts?: Record<string,string|number|boolean>; cursor_position?: number; total?: number|null; written?: number; rejected?: number };
-export type GeoControl = { run_id:string; state:string; revision:number };
-type Snapshot = { geo_control:GeoControl|null; active_geo_run?:string|null; sessions: Session[]; selected: Detail|null; proxy_ready: boolean|null };
-const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев', PUBLICATION_LINK_V1:'Ссылка на ролик',
+export type RunControl = { run_id:string; state:string; revision:number };
+type PublicationBatch = {
+    seq:number; username:string; created_at:string; sent_at:string|null; received_at:string|null;
+    ended_at:string|null; task_status:string; error:string|null; url:string|null;
+};
+type PublicationRun = Session & {
+    totals:{authors:number; answered:number; links:number}; batches:PublicationBatch[];
+    reason:string|null; finished_at:string|null;
+};
+function isPublicationRun(run:Detail|PublicationRun): run is PublicationRun {
+    return run.type==='PUBLICATION_RUN';
+}
+type Snapshot = {
+    geo_control:RunControl|null; publication_control?:RunControl|null; active_geo_run?:string|null;
+    sessions:Session[]; selected:Detail|PublicationRun|null; proxy_ready:boolean|null;
+};
+const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев', PUBLICATION_LINK_V1:'Ссылка на ролик', PUBLICATION_RUN:'Сбор ссылок на ролики авторов',
     PING:'Проверка связи', GET_DEVICE_STATUS:'Статус устройства', EXECUTE_TEST_TASK:'Тест выполнения', UI_TEST_SCENARIO:'Тест интерфейса', COLLECT_TEST_DATA:'Сбор тестовых данных' };
 const states: Record<string,string> = { pausing:'Ждём последний ответ', paused:'На паузе', queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
     succeeded:'Завершено', completed:'Завершено', failed:'Ошибка', blocked:'Остановлено', cancelled:'Отменено', expired:'Истекло время' };
@@ -93,6 +107,40 @@ function GeoRunLog({run,before,page}: {run:Detail;before:number|null;page:(id:st
     </section>;
 }
 
+function PublicationRunLog({run,before,page}: {run:PublicationRun;before:number|null;page:(id:string,n:number|null)=>void}) {
+    const first=run.batches[0]?.seq ?? 0;
+    const terminal=!['running','pausing'].includes(run.status);
+    return <section className="pf-session-detail">
+        <div className="pf-session-meta"><strong>{names.PUBLICATION_RUN}</strong><span>{states[run.status] ?? run.status}</span></div>
+        <p>Авторов в сессии: {run.totals.authors} · Ответов: {run.totals.answered} · Ссылок: {run.totals.links}</p>
+        <div className="pf-batch-pages">
+            {first>1 && <button className="pf-more" onClick={()=>page(run.id,first)}>Предыдущие авторы</button>}
+            {before!==null && <button className="pf-more" onClick={()=>page(run.id,null)}>К последним авторам</button>}
+        </div>
+        {run.batches.map(batch=>{
+            const url=batch.task_status==='succeeded' ? publicationUrl(batch.url,batch.username) : null;
+            const failed=['failed','expired'].includes(batch.task_status);
+            return <section className="pf-batch-log" key={batch.seq}>
+                <h3>@{batch.username}</h3>
+                <ol className="pf-events">
+                    <li><Check size={15}/><span>Автор поставлен в очередь</span><time>{shortTime(batch.created_at,true)}</time></li>
+                    {batch.sent_at && <li><Check size={15}/><span>Задание выдано телефону</span><time>{shortTime(batch.sent_at,true)}</time></li>}
+                    {batch.received_at && <li><Check size={15}/><span>Получен ответ телефона</span><time>{shortTime(batch.received_at,true)}</time></li>}
+                    {url && <li><Check size={15}/><a href={url} target="_blank" rel="noopener noreferrer">Ссылка записана · открыть ролик</a><time>{shortTime(batch.ended_at,true)}</time></li>}
+                    {batch.task_status==='succeeded' && !url && <li className="is-problem"><CircleAlert size={15}/><span>В ответе нет действительной ссылки на ролик.</span></li>}
+                    {failed && <li className="is-problem"><CircleAlert size={15}/><span>{batch.error || states[batch.task_status]}</span><time>{shortTime(batch.ended_at,true)}</time></li>}
+                    {batch.task_status==='cancelled' && <li><Clock3 size={15}/><span>Снято с очереди до отправки</span><time>{shortTime(batch.ended_at,true)}</time></li>}
+                </ol>
+            </section>;
+        })}
+        {terminal && <section className="pf-session-report"><h3><FileText size={16}/>Отчёт по сессии</h3>
+            <p>{states[run.status] ?? run.status}{run.finished_at && ' · '+shortTime(run.finished_at,true)}</p>
+            {run.reason && <p>{run.reason}</p>}
+            <p>Сохранено ссылок: {run.totals.links}</p>
+        </section>}
+    </section>;
+}
+
 function SessionDetail({ run }: {run: Detail}) {
     const done=run.status==='succeeded' || run.status==='completed';
     const stopped=['failed','blocked','expired','cancelled'].includes(run.status);
@@ -145,6 +193,6 @@ export function SessionLog({ snapshot, connection, selected, select, launchIssue
             {selected && !options.some(s=>s.id===selected) && <option value={selected}>{selected.slice(0,8)}</option>}
             {options.map(s=><option key={s.id} value={s.id}>{names[s.type]??s.type} · {s.created_at.slice(5,10)} {shortTime(s.created_at)} · {s.id.slice(0,6)}</option>)}
         </select></label>
-        {pinned?.type==='GEO_RUN' ? <GeoRunLog run={pinned} before={before} page={page}/> : pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
+        {pinned && isPublicationRun(pinned) ? <PublicationRunLog run={pinned} before={before} page={page}/> : pinned?.type==='GEO_RUN' ? <GeoRunLog run={pinned} before={before} page={page}/> : pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
     </aside>;
 }
