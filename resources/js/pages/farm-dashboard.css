@@ -1107,6 +1107,14 @@
 .pf-events li { display:grid; grid-template-columns:17px 1fr auto; gap:8px; align-items:baseline; padding:9px 0; font-size:14px; color:#1f6449; }
 .pf-events svg { align-self:start; margin-top:2px; }.pf-events time { font-size:12px; font-variant-numeric:tabular-nums; }
 .pf-events .is-problem { color:#9b342e; }
+.pf-events .is-skipped { color:#785620; }
+.pf-week-counts>div { grid-template-columns:minmax(0,1fr) auto; }
+.pf-week-counts dd { font-variant-numeric:tabular-nums; }
+.pf-week-videos { margin:8px 0 2px; padding-left:19px; font-size:13px; }
+.pf-week-videos li { margin:4px 0; overflow-wrap:anywhere; }
+.pf-week-profile,.pf-week-follow-up { display:flex; flex-wrap:wrap; gap:2px 12px; color:#53635b; font-size:13px; }
+.pf-week-videos a { color:#285e49; text-decoration:underline; }
+
 .pf-session-report { border-top:1px solid #d8e2db; padding-top:17px; }
 .pf-session-report p,.pf-server-progress { font-size:14px; margin:9px 0; }
 .pf-session-report table { width:100%; border-collapse:collapse; font-size:13px; margin-top:12px; }

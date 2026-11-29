@@ -65,6 +65,29 @@ class FarmDashboardTest extends TestCase
         }
     }
 
+    public function test_weekly_publications_use_server_catalog_and_a_separate_run_control(): void
+    {
+        config(['farm.operator_ids' => '402', 'farm.developer_ids' => '']);
+        $path = '/dashboard/phones/production/jobs';
+        $device = (string) Str::uuid();
+        $id = (string) Str::uuid();
+        $input = ['device_id' => $device, 'type' => 'AUTHOR_PUBLICATIONS_V1'];
+        $start = $input + ['mode' => 'continuous', 'request_id' => $id];
+        Process::fake(fn () => Process::result(output: json_encode(['run_id' => $id, 'state' => 'running', 'revision' => 0])));
+        $this->postJson($path, $start)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 402]));
+        $this->postJson($path, $start + ['username'=>'injected', 'window_start'=>0])->assertCreated()->assertJsonPath('run_id', $id);
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) === [
+            'action' => 'week_publication_run_start', 'device_id' => $device, 'request_id' => $id,
+        ]);
+        foreach (['pause', 'resume'] as $mode) {
+            $this->postJson($path, $input + ['mode'=>$mode, 'run_id'=>$id, 'revision'=>1])->assertOk();
+            Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) === [
+                'action' => 'week_publication_run_control', 'device_id'=>$device, 'run_id'=>$id, 'mode'=>$mode, 'revision'=>1,
+            ]);
+        }
+    }
+
     public function test_enrollment_reveal_requires_technical_access_and_is_not_cached(): void
     {
         config(['farm.operator_ids'=>'401,402','farm.developer_ids'=>'402']);

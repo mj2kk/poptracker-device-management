@@ -4,11 +4,11 @@ import { base, FarmHttpError, post } from './farm-api';
 import type { RunControl } from './farm-session-log';
 
 export function isPublicationClaimError(message: string) {
-    return message.startsWith('Телефон не подтвердил сбор ссылки.') || message === 'Ожидаем свежий запрос задания от телефона.';
+    return message === 'Телефон ещё не подтвердил недельный сбор публикаций.' || message.startsWith('Телефон не подтвердил сбор ссылки.') || message === 'Ожидаем свежий запрос задания от телефона.';
 }
 
 export function RunLaunch({ type, offline, paused, device, proxyReady, capabilityReady, control, created, onProblem }: {
-    type: 'VALIDATE_GEO' | 'PUBLICATION_LINK_V1';
+    type: 'VALIDATE_GEO' | 'PUBLICATION_LINK_V1' | 'AUTHOR_PUBLICATIONS_V1';
     offline: boolean; paused: boolean; device: string; proxyReady: boolean | null; capabilityReady?: boolean;
     control: RunControl | null | undefined; created: (id: string,message:string) => void; onProblem: (message: string) => void;
 }) {
@@ -18,8 +18,9 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, capabilit
     const [ack,setAck] = useState<{previous:string|null; result:RunControl}|null>(null);
     const [error,setError] = useState('');
     const geo = type === 'VALIDATE_GEO';
-    const collection = geo ? 'сбор GEO' : 'сбор ссылок';
-    const key = (geo ? 'farm.geo.run.' : 'farm.publication.run.') + device;
+    const weekly = type === 'AUTHOR_PUBLICATIONS_V1';
+    const collection = geo ? 'сбор GEO' : weekly ? 'сбор видео' : 'сбор ссылок';
+    const key = (geo ? 'farm.geo.run.' : weekly ? 'farm.week.publication.run.' : 'farm.publication.run.') + device;
 
     useEffect(() => {
         if (capabilityReady) setError(previous => isPublicationClaimError(previous) ? '' : previous);
@@ -41,8 +42,9 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, capabilit
     const draining=current?.state==='pausing';
     const suspended=current?.state==='paused';
     const mode=running?'pause':suspended?'resume':'continuous';
-    const disabled=busy || control===undefined || draining || (!running && (offline || paused || proxyReady===false || capabilityReady===false));
-    const label=draining?'Ждём последний ответ':running?'Поставить на паузу':suspended?'Продолжить '+collection:'Запустить '+collection;
+    const legacy = type==='PUBLICATION_LINK_V1';
+    const disabled=busy || control===undefined || draining || (legacy && !running) || (!running && (offline || paused || proxyReady===false || capabilityReady===false));
+    const label=legacy && !running && !draining ? 'Предыдущий сбор остановлен' : draining?'Ждём последний ответ':running?'Поставить на паузу':suspended?'Продолжить '+collection:'Запустить '+collection;
     function clearIntent() {
         intent.current=null;
         try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
@@ -83,12 +85,14 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, capabilit
         }
     }
     const reason = draining ? 'Телефон завершает выданное задание. Ответ появится в журнале.'
-        : running ? (geo ? 'Сбор идёт. Можно остановиться после текущей партии.' : 'Сбор идёт. Пауза дождётся ответа по текущему автору.')
+        : running ? (geo ? 'Сбор идёт. Можно остановиться после текущей партии.' : weekly ? 'Пауза дождётся ответа по текущей странице профиля.' : 'Сбор идёт. Пауза дождётся ответа по текущему автору.')
         : offline ? 'Для запуска телефон должен быть онлайн.'
         : paused ? 'Очередь Farm приостановлена.' : proxyReady===false ? 'Телефон ещё не подтвердил назначенный прокси.'
+        : weekly && capabilityReady===false ? 'Ждём подтверждения недельного сбора от телефона. Проверьте версию Farm и службу «Farm · Ссылка на ролик».'
         : capabilityReady===false ? 'Ждём подтверждения сбора ссылок от Farm. Кнопка включится автоматически. Если ожидание затянулось, проверьте службу «Farm · Ссылка на ролик» на телефоне.' : '';
     return <section className="pf-geo-preview">
         <p>{geo ? 'До 10 авторов без GEO за раз. Следующая партия отправится после ответа.'
+            : weekly ? 'Собираем видео авторов из базы за семь суток до запуска. Если профиль недоступен, сбор переходит к следующему автору.'
             : 'Сервер выбирает по одному автору из базы, для которого ещё нет ссылки. Телефон возвращает ссылку на первый ролик.'}</p>
         <button type="button" className={'pf-btn pf-geo-toggle '+(draining?'is-draining':running?'is-running':'is-stopped')}
             onClick={()=>void toggle()} disabled={disabled} aria-busy={busy} aria-label={running ? 'Поставить '+collection+' на паузу' : label}>

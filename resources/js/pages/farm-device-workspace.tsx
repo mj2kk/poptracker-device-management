@@ -28,7 +28,9 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
     const [serverError,setServerError]=useState('');
     const [version,setVersion]=useState(0);
     const {snapshot,connection}=useSessionStream(device.device_id,selected,before);
-    const publicationReady=snapshot?.publication_capability_ready;
+    const publicationReady=snapshot?.week_publication_capability_ready;
+    const legacyRun=snapshot?.publication_control;
+    const legacyActive=legacyRun?.state==='running' || legacyRun?.state==='pausing';
     useEffect(()=>{
         if (publicationReady) setLaunchIssue(previous=>previous && isPublicationClaimError(previous.message) ? null : previous);
     },[publicationReady]);
@@ -81,11 +83,15 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
                 <RunLaunch type="VALIDATE_GEO" control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/></section>
-            <section className="pf-workspace-block pf-geo-block"><h2>Сбор ссылок на ролики авторов</h2>
-                <RunLaunch type="PUBLICATION_LINK_V1" control={snapshot?.publication_control} capabilityReady={publicationReady}
+            <section className="pf-workspace-block pf-geo-block"><h2>Видео авторов за 7 дней</h2>
+                {legacyActive ? <>
+                    <p>Сейчас идёт сбор первого ролика каждого автора. Поставьте его на паузу, чтобы запустить недельный сбор.</p>
+                    <RunLaunch key="old-collection" type="PUBLICATION_LINK_V1" control={legacyRun} paused={false} proxyReady={null}
+                        device={device.device_id} offline={unavailable} created={created} onProblem={reportIssue}/>
+                </> : <RunLaunch key="weekly-collection" type="AUTHOR_PUBLICATIONS_V1" control={snapshot?.week_publication_control} capabilityReady={publicationReady}
                     paused={!!(production??serverData)?.status.paused} proxyReady={snapshot?.proxy_ready??null}
                     device={device.device_id} offline={unavailable || device.status!=='online'}
-                    created={created} onProblem={reportIssue}/></section>
+                    created={created} onProblem={reportIssue}/>}</section>
             {canDevelop && <details className="pf-workspace-block"><summary>Техническое задание</summary>
                 <TechnicalTask device={device} created={created} onProblem={reportIssue}/></details>}
             <details className="pf-workspace-block"><summary>Серверные команды</summary>

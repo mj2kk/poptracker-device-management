@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { base, shortTime } from './farm-api';
 import { commandLabels } from './farm-production-view';
 import { publicationUrl } from './farm-publication-link';
+import { WeekPublicationLog, type WeekPublicationRun } from './farm-week-publications';
 
-type Session = { id: string; type: string; source: 'phone'|'server'; created_at: string; status: string };
+export type Session = { id: string; type: string; source: 'phone'|'server'; created_at: string; status: string };
 type Observation = {uid: string; vid: string; username: string|null; role: string; region: string|null};
 type Batch = {control_count:number; task_status:string|null; seq:number; target_count:number; sent_at:string|null; ended_at:string|null; created_at:string;
     error:string|null; observations:Observation[]|null; known_count:number|null };
@@ -20,14 +21,19 @@ type PublicationRun = Session & {
     totals:{authors:number; answered:number; links:number}; batches:PublicationBatch[];
     reason:string|null; finished_at:string|null;
 };
-function isPublicationRun(run:Detail|PublicationRun): run is PublicationRun {
+type JournalDetail = Detail|PublicationRun|WeekPublicationRun;
+function isWeekPublicationRun(run:JournalDetail): run is WeekPublicationRun {
+    return run.type==='WEEK_PUBLICATION_RUN';
+}
+function isPublicationRun(run:JournalDetail): run is PublicationRun {
     return run.type==='PUBLICATION_RUN';
 }
 type Snapshot = {
     geo_control:RunControl|null; publication_control?:RunControl|null; publication_capability_ready?:boolean; active_geo_run?:string|null;
-    sessions:Session[]; selected:Detail|PublicationRun|null; proxy_ready:boolean|null;
+    week_publication_control?:RunControl|null; week_publication_capability_ready?:boolean;
+    sessions:Session[]; selected:JournalDetail|null; proxy_ready:boolean|null;
 };
-const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев', PUBLICATION_LINK_V1:'Ссылка на ролик', PUBLICATION_RUN:'Сбор ссылок на ролики авторов',
+const names: Record<string,string> = { ...commandLabels, GEO_RUN:'Сбор GEO по партиям', FRESH_AUTHOR_GEO_V1:'Проверка региона авторов', ARCHIVE_COMMENTS_V1:'Проверка комментариев', PUBLICATION_LINK_V1:'Ссылка на ролик', PUBLICATION_RUN:'Первый ролик каждого автора', WEEK_PUBLICATION_RUN:'Видео авторов за 7 дней',
     PING:'Проверка связи', GET_DEVICE_STATUS:'Статус устройства', EXECUTE_TEST_TASK:'Тест выполнения', UI_TEST_SCENARIO:'Тест интерфейса', COLLECT_TEST_DATA:'Сбор тестовых данных' };
 const states: Record<string,string> = { pausing:'Ждём последний ответ', paused:'На паузе', queued:'В очереди', pending:'В очереди', leased:'На телефоне', running:'В работе',
     succeeded:'Завершено', completed:'Завершено', failed:'Ошибка', blocked:'Остановлено', cancelled:'Отменено', expired:'Истекло время' };
@@ -193,6 +199,6 @@ export function SessionLog({ snapshot, connection, selected, select, launchIssue
             {selected && !options.some(s=>s.id===selected) && <option value={selected}>{selected.slice(0,8)}</option>}
             {options.map(s=><option key={s.id} value={s.id}>{names[s.type]??s.type} · {s.created_at.slice(5,10)} {shortTime(s.created_at)} · {s.id.slice(0,6)}</option>)}
         </select></label>
-        {pinned && isPublicationRun(pinned) ? <PublicationRunLog run={pinned} before={before} page={page}/> : pinned?.type==='GEO_RUN' ? <GeoRunLog run={pinned} before={before} page={page}/> : pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
+        {pinned && isWeekPublicationRun(pinned) ? <WeekPublicationLog run={pinned} stateLabel={states[pinned.status]??pinned.status} before={before} page={page}/> : pinned && isPublicationRun(pinned) ? <PublicationRunLog run={pinned} before={before} page={page}/> : pinned?.type==='GEO_RUN' ? <GeoRunLog run={pinned} before={before} page={page}/> : pinned ? <SessionDetail run={pinned}/> : <p className="pf-session-empty"><Clock3 size={17}/>{!snapshot?'Загружаем события…':selected?'Сессия недоступна для этого телефона.':'У этого телефона пока нет сессий.'}</p>}
     </aside>;
 }

@@ -186,6 +186,7 @@ final class FarmDashboardController extends Controller
         abort_unless(self::allowed($request), 403);
         $run = match ($request->input('type')) {
             'PUBLICATION_LINK_V1' => 'publication',
+            'AUTHOR_PUBLICATIONS_V1' => 'week_publication',
             'VALIDATE_GEO' => 'geo',
             default => null,
         };
