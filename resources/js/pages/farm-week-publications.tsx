@@ -17,6 +17,10 @@ type Video = {
     metrics_values:Partial<Record<Metric,number>>|null; comments_count:number|null;
     metrics_observed_at:string|null; comments_observed_at:string|null;
 };
+type VerifiedLink = Video & {
+    username:string; author_id:string; source_task_id:string; source_device_id:string; source_url:string;
+    verified_at:string; provenance:'verified_legacy_link';
+};
 type ProfileCounts = {
     followers:number|null; following:number|null; followers_text:string|null; following_text:string|null;
     observed_at:string; followers_source:ProfileSource; following_source:ProfileSource;
@@ -33,6 +37,7 @@ export type WeekPublicationRun = Session & {
     window_start:number; window_end:number; finished_at:string|null; reason:string|null;
     totals:{ authors:number; completed:number; skipped:number; partial:number; links:number; pages:number };
     skip_reasons:{reason:string; count:number}[];
+    prior_videos?:VerifiedLink[]; prior_videos_total?:number;
     batches:AuthorPage[];
 };
 
@@ -64,6 +69,36 @@ function VideoFollowUp({video}:{video:Video}) {
     </div>;
 }
 
+function VideoLink({video,username,label}:{video:Video;username:string;label:string}) {
+    const href=publicationUrl(video.url,username);
+    return href ? <a href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>;
+}
+
+function PreviouslyVerifiedVideos({videos,total}:{videos:VerifiedLink[];total:number}) {
+    return <section className="pf-batch-log" aria-label="Видео из предыдущих заданий">
+        <h3>Видео из предыдущих заданий · {total}</h3>
+        {total>videos.length && <p>Показаны последние {videos.length} проверенных ссылок.</p>}
+        <ul className="pf-week-videos">
+            {videos.map(video=>{
+                const source=publicationUrl(video.source_url,video.username);
+                const verifiedAt=new Date(video.verified_at.includes('T') ? video.verified_at : video.verified_at.replace(' ','T')+'Z');
+                return <li key={video.video_id}>
+                    <VideoLink video={video} username={video.username} label={'@'+video.username+' · '+video.video_id}/>
+                    {' · '}{utc(video.published_at)} UTC
+                    <VideoFollowUp video={video}/>
+                    <details className="pf-batch-result">
+                        <summary>Происхождение ссылки</summary>
+                        <div>Проверена на публичной странице TikTok · {utc(verifiedAt.getTime()/1000)} UTC</div>
+                        {source && <a href={source} target="_blank" rel="noopener noreferrer">Исходная ссылка телефона</a>}
+                        <div>Исходное задание · {video.source_task_id}</div>
+                        <div>Устройство · {video.source_device_id}</div>
+                    </details>
+                </li>;
+            })}
+        </ul>
+    </section>;
+}
+
 function AuthorPageLog({batch}:{batch:AuthorPage}) {
     const stopped = batch.status==='source_unavailable' || batch.status==='failed';
     return <section className="pf-batch-log">
@@ -84,15 +119,11 @@ function AuthorPageLog({batch}:{batch:AuthorPage}) {
             {batch.status==='cancelled' && <li><Clock3 size={15}/><span>Задание снято с очереди</span><time>{shortTime(batch.ended_at,true)}</time></li>}
         </ol>
         {batch.videos.length>0 && <ul className="pf-week-videos" aria-label={'Записанные видео @'+batch.username}>
-            {batch.videos.map(video=>{
-                const url=publicationUrl(video.url,batch.username);
-                return <li key={video.video_id}>{url
-                    ? <a href={url} target="_blank" rel="noopener noreferrer">Ролик {video.video_id}</a>
-                    : <span>Ролик {video.video_id}</span>}
-                    {' · '}{utc(video.published_at)} UTC
-                    {(video.metrics_status || video.comments_status) && <VideoFollowUp video={video}/>}
-                </li>;
-            })}
+            {batch.videos.map(video=><li key={video.video_id}>
+                <VideoLink video={video} username={batch.username} label={'Ролик '+video.video_id}/>
+                {' · '}{utc(video.published_at)} UTC
+                {(video.metrics_status || video.comments_status) && <VideoFollowUp video={video}/>}
+            </li>)}
         </ul>}
     </section>;
 }
@@ -109,7 +140,7 @@ export function WeekPublicationLog({run,stateLabel,before,page}:{
             <p>Период публикаций · {utc(run.window_start)} — {utc(run.window_end)} UTC</p>
             {terminal && run.reason && <p>{run.reason}</p>}
             <dl className="pf-device-properties pf-week-counts">
-                <div><dt>Сохранено видео</dt><dd>{run.totals.links}</dd></div>
+                <div><dt>Видео из обхода профилей</dt><dd>{run.totals.links}</dd></div>
                 <div><dt>Проверено авторов полностью</dt><dd>{run.totals.completed}</dd></div>
                 <div><dt>Пропущено авторов</dt><dd>{run.totals.skipped}</dd></div>
                 {run.totals.partial>0 && <div><dt>Из пропущенных со ссылками</dt><dd>{run.totals.partial}</dd></div>}
@@ -119,6 +150,7 @@ export function WeekPublicationLog({run,stateLabel,before,page}:{
                 <ul>{run.skip_reasons.map(({reason,count})=><li key={reason}>{reason} · {count}</li>)}</ul>
             </details>}
         </section>
+        {!!run.prior_videos?.length && <PreviouslyVerifiedVideos videos={run.prior_videos} total={run.prior_videos_total ?? run.prior_videos.length}/>}
         <div className="pf-batch-pages">
             {first>1 && <button type="button" className="pf-more" onClick={()=>page(run.id,first)}>Предыдущие страницы</button>}
             {before!==null && <button type="button" className="pf-more" onClick={()=>page(run.id,null)}>К последним страницам</button>}
