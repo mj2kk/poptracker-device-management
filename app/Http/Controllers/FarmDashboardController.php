@@ -184,6 +184,14 @@ final class FarmDashboardController extends Controller
     public function submit(Request $request): JsonResponse
     {
         abort_unless(self::allowed($request), 403);
+        if ($request->input('type') === 'PUBLICATION_LINK_V1') {
+            $intent = $request->validate([
+                'device_id' => ['required', 'uuid'],
+                'request_id' => ['required', 'uuid:4'],
+                'username' => ['required', 'string', 'regex:/\A[A-Za-z0-9._]{0,23}[A-Za-z0-9_]\z/'],
+            ]);
+            return response()->json($this->farm($request, ['action' => 'publication_link_start', ...$intent]), 201);
+        }
         if ($request->input('type') === 'VALIDATE_GEO' && $request->input('mode') === 'continuous') {
             $intent = $request->validate(['device_id'=>['required','uuid'], 'request_id'=>['required','uuid:4']]);
             return response()->json($this->farm($request,['action'=>'geo_run_start',...$intent]),201);

@@ -11,6 +11,30 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_operator_can_request_one_publication_link_for_a_named_device(): void
+    {
+        config(['farm.operator_ids' => '402', 'farm.developer_ids' => '']);
+        $path = '/dashboard/phones/production/jobs';
+        $device = (string) Str::uuid();
+        $requestId = (string) Str::uuid();
+        $task = (string) Str::uuid();
+        $input = ['type' => 'PUBLICATION_LINK_V1', 'device_id' => $device, 'request_id' => $requestId, 'username' => 'clementdladla1'];
+        Process::fake(fn () => Process::result(output: json_encode(['task_id' => $task])));
+        $this->postJson($path, $input)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->postJson($path, $input)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]));
+        foreach (['', '@user', 'user.', str_repeat('a', 25), 'https://example.org'] as $bad) {
+            $this->postJson($path, ['username' => $bad] + $input)->assertUnprocessable()->assertJsonValidationErrors('username');
+        }
+        $this->postJson($path, ['device_id' => 'any'] + $input)->assertUnprocessable()->assertJsonValidationErrors('device_id');
+        $this->postJson($path, ['request_id' => 'x'] + $input)->assertUnprocessable()->assertJsonValidationErrors('request_id');
+        Process::assertNothingRan();
+        $this->postJson($path, $input + ['url' => 'https://example.org'])->assertCreated()->assertExactJson(['task_id' => $task]);
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) === [
+            'action' => 'publication_link_start', 'device_id' => $device, 'request_id' => $requestId, 'username' => 'clementdladla1',
+        ]);
+    }
+
     public function test_enrollment_reveal_requires_technical_access_and_is_not_cached(): void
     {
         config(['farm.operator_ids'=>'401,402','farm.developer_ids'=>'402']);

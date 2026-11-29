@@ -5,6 +5,7 @@ import type { Device } from './farm-api';
 import { EnrollmentCode } from './farm-enrollment-code';
 import { DeviceProxyForm } from './farm-device-proxy';
 import { GeoRunLaunch } from './farm-geo-preview';
+import { PublicationLinkForm } from './farm-publication-link';
 import { ServerCommands } from './farm-production';
 import type { ProductionSnapshot } from './farm-production';
 import { SessionLog, useSessionStream } from './farm-session-log';
@@ -78,6 +79,9 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
                 <GeoRunLaunch control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/>
                 {device.status!=='online' && <p>Для сбора GEO телефон должен быть онлайн.</p>}</section>
+            <section className="pf-workspace-block"><h2>Ссылка на ролик</h2>
+                <PublicationLinkForm device={device.device_id} offline={unavailable || device.status!=='online'}
+                    created={created} onProblem={reportIssue}/></section>
             {canDevelop && <details className="pf-workspace-block"><summary>Техническое задание</summary>
                 <TechnicalTask device={device} created={created} onProblem={reportIssue}/></details>}
             <details className="pf-workspace-block"><summary>Серверные команды</summary>
