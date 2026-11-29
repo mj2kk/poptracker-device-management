@@ -4,13 +4,22 @@ import { publicationUrl } from './farm-publication-link';
 import type { Session } from './farm-session-log';
 
 type FollowUpStatus = 'queued'|'leased'|'succeeded'|'failed';
+type Outcome = 'collected'|'partial'|'empty'|'unavailable'|'source_unavailable'|'failed';
+type Metric = 'playCount'|'diggCount'|'commentCount'|'shareCount'|'collectCount';
+const metricLabels:Record<Metric,string> = {playCount:'Просмотры',diggCount:'Отметки «Нравится»',commentCount:'Комментарии',shareCount:'Репосты',collectCount:'Сохранения'};
+const outcomeLabels:Record<Outcome,string> = {collected:'собраны',partial:'собраны частично',empty:'список пуст',unavailable:'недоступны',source_unavailable:'источник недоступен',failed:'ошибка'};
+type ProfileSource = 'native_ui'|'public_profile'|null;
 type Video = {
     video_id:string; url:string; published_at:number;
     metrics_status:FollowUpStatus|null; comments_status:FollowUpStatus|null;
+    metrics_outcome:Outcome|null; comments_outcome:Outcome|null;
+    metrics_reason:string|null; comments_reason:string|null;
+    metrics_values:Partial<Record<Metric,number>>|null; comments_count:number|null;
+    metrics_observed_at:string|null; comments_observed_at:string|null;
 };
 type ProfileCounts = {
     followers:number|null; following:number|null; followers_text:string|null; following_text:string|null;
-    observed_at:string;
+    observed_at:string; followers_source:ProfileSource; following_source:ProfileSource;
 };
 const followUpState:Record<FollowUpStatus,string> = {
     queued:'в очереди', leased:'в работе', succeeded:'сохранены', failed:'ошибка',
@@ -34,13 +43,34 @@ function utc(seconds:number) {
     const value=new Date(seconds*1000);
     return Number.isFinite(value.getTime()) ? dateTime.format(value) : '—';
 }
+function ProfileCount({label,raw,exact,source}:{label:string;raw:string|null;exact:number|null;source:ProfileSource}) {
+    const number=exact?.toLocaleString('ru-RU');
+    return <span>{label} · {raw ?? number ?? '—'}
+        {source==='public_profile' && number && (raw ? ' · '+number+' по публичному профилю' : ' · публичный профиль')}
+    </span>;
+}
+
+function VideoFollowUp({video}:{video:Video}) {
+    return <div className="pf-week-follow-up">
+        {video.metrics_status && <span>Метрики · {video.metrics_outcome ? outcomeLabels[video.metrics_outcome] : followUpState[video.metrics_status]}
+            {video.metrics_observed_at && ' · '+shortTime(video.metrics_observed_at,true)}</span>}
+        {video.metrics_values && <span>{(Object.keys(metricLabels) as Metric[]).filter(k=>video.metrics_values?.[k]!==undefined)
+            .map(k=>metricLabels[k]+' '+video.metrics_values![k]!.toLocaleString('ru-RU')).join(' · ')}</span>}
+        {video.metrics_reason && <span>{video.metrics_reason}</span>}
+        {video.comments_status && <span>Комментарии · {video.comments_outcome ? outcomeLabels[video.comments_outcome] : followUpState[video.comments_status]}
+            {video.comments_count!=null && ' · записано '+video.comments_count}
+            {video.comments_observed_at && ' · '+shortTime(video.comments_observed_at,true)}</span>}
+        {video.comments_reason && <span>{video.comments_reason}</span>}
+    </div>;
+}
+
 function AuthorPageLog({batch}:{batch:AuthorPage}) {
     const stopped = batch.status==='source_unavailable' || batch.status==='failed';
     return <section className="pf-batch-log">
         <h3>@{batch.username}</h3>
         {batch.profile && <div className="pf-week-profile">
-            <span>Подписчики · {batch.profile.followers_text ?? batch.profile.followers?.toLocaleString('ru-RU') ?? '—'}</span>
-            <span>Подписки · {batch.profile.following_text ?? batch.profile.following?.toLocaleString('ru-RU') ?? '—'}</span>
+            <ProfileCount label="Подписчики" raw={batch.profile.followers_text} exact={batch.profile.followers} source={batch.profile.followers_source}/>
+            <ProfileCount label="Подписки" raw={batch.profile.following_text} exact={batch.profile.following} source={batch.profile.following_source}/>
             <span>При посещении в {shortTime(batch.profile.observed_at,true)}</span>
         </div>}
         <ol className="pf-events">
@@ -60,10 +90,7 @@ function AuthorPageLog({batch}:{batch:AuthorPage}) {
                     ? <a href={url} target="_blank" rel="noopener noreferrer">Ролик {video.video_id}</a>
                     : <span>Ролик {video.video_id}</span>}
                     {' · '}{utc(video.published_at)} UTC
-                    {(video.metrics_status || video.comments_status) && <div className="pf-week-follow-up">
-                        {video.metrics_status && <span>Метрики · {followUpState[video.metrics_status]}</span>}
-                        {video.comments_status && <span>Комментарии · {followUpState[video.comments_status]}</span>}
-                    </div>}
+                    {(video.metrics_status || video.comments_status) && <VideoFollowUp video={video}/>}
                 </li>;
             })}
         </ul>}
