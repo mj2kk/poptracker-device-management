@@ -92,7 +92,7 @@ export function RunLaunch({ type, offline, paused, device, proxyReady, capabilit
         : capabilityReady===false ? 'Ждём подтверждения сбора ссылок от Farm. Кнопка включится автоматически. Если ожидание затянулось, проверьте службу «Farm · Ссылка на ролик» на телефоне.' : '';
     return <section className="pf-geo-preview">
         <p>{geo ? 'До 10 авторов без GEO за раз. Следующая партия отправится после ответа.'
-            : weekly ? 'Собираем видео авторов из базы за семь суток до запуска. Если профиль недоступен, сбор переходит к следующему автору.'
+            : weekly ? 'Собираем видео за семь суток до запуска у авторов с последней меткой региона ZA. Если профиль недоступен, переходим к следующему автору.'
             : 'Сервер выбирает по одному автору из базы, для которого ещё нет ссылки. Телефон возвращает ссылку на первый ролик.'}</p>
         <button type="button" className={'pf-btn pf-geo-toggle '+(draining?'is-draining':running?'is-running':'is-stopped')}
             onClick={()=>void toggle()} disabled={disabled} aria-busy={busy} aria-label={running ? 'Поставить '+collection+' на паузу' : label}>

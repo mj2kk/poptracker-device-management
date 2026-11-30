@@ -83,7 +83,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
                 <RunLaunch type="VALIDATE_GEO" control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}
                     proxyReady={snapshot?.proxy_ready??null} created={created} onProblem={reportIssue}/></section>
-            <section className="pf-workspace-block pf-geo-block"><h2>Видео авторов за 7 дней</h2>
+            <section className="pf-workspace-block pf-geo-block"><h2>Видео авторов ZA за 7 дней</h2>
                 {legacyActive ? <>
                     <p>Сейчас идёт сбор первого ролика каждого автора. Поставьте его на паузу, чтобы запустить недельный сбор.</p>
                     <RunLaunch key="old-collection" type="PUBLICATION_LINK_V1" control={legacyRun} paused={false} proxyReady={null}
