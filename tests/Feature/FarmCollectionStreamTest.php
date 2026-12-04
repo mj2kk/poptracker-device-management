@@ -1,0 +1,51 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
+use Tests\TestCase;
+
+class FarmCollectionStreamTest extends TestCase
+{
+    public function test_journal_requires_an_operator_and_valid_filters(): void
+    {
+        config(['farm.operator_ids' => '402']);
+        Process::fake();
+        $url = '/dashboard/phones/collection/stream';
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->getJson($url)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]))->getJson($url.'?days=99')->assertUnprocessable();
+        $this->getJson($url.'?device_id=bad')->assertUnprocessable();
+        Process::assertNothingRan();
+    }
+
+    public function test_stream_delivers_changed_stats_and_links_the_completed_studio_observation(): void
+    {
+        config(['farm.operator_ids' => '402', 'cache.default' => 'array']);
+        $lookup = \Mockery::mock(\Illuminate\Database\Query\Builder::class);
+        DB::shouldReceive('table')->once()->with('poptracker_studio_search_snapshots')->andReturn($lookup);
+        $lookup->shouldReceive('whereIn')->with('evidence_path', ['fixture/path'])->andReturnSelf();
+        $lookup->shouldReceive('get')->andReturn(collect([(object)['evidence_path'=>'fixture/path','query'=>'Fixture topic',
+            'snapshot_key'=>str_repeat('a',64),'window_start'=>'2026-10-01','window_end'=>'2026-10-30']]));
+        $reads = 0;
+        Process::fake(function () use (&$reads) {
+            $count = min(2, ++$reads);
+            return Process::result(output: json_encode(['totals'=>['ok'=>$count], 'buckets'=>[], 'phones'=>[],
+                'rows'=>[['details'=>['evidence'=>'fixture/path']]], 'more'=>false]));
+        });
+        $response = $this->actingAs(User::factory()->make(['id' => 402]))
+            ->get('/dashboard/phones/collection/stream?days=7&before=8');
+        $response->assertOk();
+        $this->assertStringStartsWith('text/event-stream', $response->headers->get('Content-Type'));
+        $body = $response->streamedContent();
+        $this->assertSame(2, substr_count($body, 'event: collection'));
+        $this->assertStringContainsString('"ok":2', $body);
+        $this->assertStringContainsString('Fixture topic', $body);
+        $this->assertStringContainsString(': heartbeat', $body);
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) ===
+            ['action'=>'collection_journal','days'=>7,'before'=>8]);
+    }
+}

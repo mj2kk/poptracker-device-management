@@ -1,15 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
 import {
-    Activity,
     BatteryMedium,
-    Check,
-    ChevronDown,
     ChevronRight,
     ArrowUpLeft,
     CircleAlert,
-    Clock3,
-    Layers3,
-    ListChecks,
     Monitor,
     RefreshCw,
     Smartphone,
@@ -17,23 +11,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DeviceWorkspace } from './farm-device-workspace';
 import { PendingEnrollmentDialog } from './farm-enrollment-code';
-import type { PendingEnrollment } from './farm-enrollment-code';
 import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
-import { CollectionPanel, commandLabels } from './farm-production';
+import { commandLabels } from './farm-production';
+import { CollectionJournal } from '@/components/FarmCollectionJournal';
 import type { ProductionSnapshot } from './farm-production';
 import { Spark } from '@/components/poptracker/Primitives';
 import './farm-dashboard.css';
 
-type Task = {
-    task_id: string;
-    device_id: string | null;
-    type: string;
-    status: string;
-    created_at: string;
-    error_code: string | null;
-};
-type Snapshot = { pending_enrollments?:PendingEnrollment[]; devices: Device[]; tasks: Task[]; sampled_at: string };
 const types: Record<string, string> = {
     PING: 'Проверка связи',
     GET_DEVICE_STATUS: 'Статус устройства',
@@ -45,13 +30,6 @@ function taskName(type: string) {
     if (type === 'FRESH_AUTHOR_GEO_V1') return 'Проверка региона авторов';
     return type === 'ARCHIVE_COMMENTS_V1' ? commandLabels.COLLECT_COMMENTS : types[type] ?? type;
 }
-const taskStates: Record<string, string> = {
-    queued: 'В очереди',
-    leased: 'Выполняется',
-    succeeded: 'Выполнено',
-    failed: 'Ошибка',
-    cancelled: 'Отменено',
-};
 const deviceErrors: Record<string, string> = {
     ACCESSIBILITY_DISABLED: 'Отключена служба теста',
     TARGET_PACKAGE_MISMATCH: 'Открыто другое приложение',
@@ -140,8 +118,7 @@ function DeviceCard({
                         <dt>Задание</dt>
                         <dd>{live ? (taskLabel ?? '—') : '—'}</dd>
                     </div>
-                    {!technical && (
-                        <>
+                    <>
                             <div>
                                 <dt>Агент Farm</dt>
                                 <dd>
@@ -164,44 +141,19 @@ function DeviceCard({
                                         : '—'}
                                 </dd>
                             </div>
-                        </>
-                    )}
+                    </>
                 </dl>
             </div>
         </article>
     );
 }
 
-type Mode = 'production' | 'development';
-
 export default function FarmDashboard({ canDevelop = false }: { canDevelop?: boolean }) {
-    const [mode, setMode] = useState<Mode>('production');
-    const currentMode = canDevelop ? mode : 'production';
-    return <FarmPanel key={currentMode} mode={currentMode} canDevelop={canDevelop} setMode={setMode} />;
-}
-
-function FarmPanel({
-    mode,
-    canDevelop,
-    setMode,
-}: {
-    mode: Mode;
-    canDevelop: boolean;
-    setMode: (mode: Mode) => void;
-}) {
-    const development = mode === 'development';
-    const [data, setData] = useState<Snapshot | ProductionSnapshot | null>(null);
+    const [data, setData] = useState<ProductionSnapshot | null>(null);
     const [error, setError] = useState(''),
         [loading, setLoading] = useState(true);
     const [openedId, setOpenedId] = useState<string | null>(null);
-    const [all, setAll] = useState(false);
-    const [commandFilter, setCommandFilter] = useState(''),
-        [statusFilter, setStatusFilter] = useState('');
-    const filters = new URLSearchParams();
-    if (commandFilter) filters.set('type', commandFilter);
-    if (statusFilter) filters.set('status', statusFilter);
-    const query = filters.toString();
-    const url = development ? base + '/snapshot' : base + '/production' + (query ? '?' + query : '');
+    const url = base + '/production';
     const pending = useRef<AbortController | null>(null);
     const activeUrl = useRef<string | null>(null);
     const refresh = useCallback(async () => {
@@ -211,7 +163,7 @@ function FarmPanel({
         setLoading(true);
         const timer = window.setTimeout(() => c.abort(), 17000);
         try {
-            const next = await api<Snapshot | ProductionSnapshot>(url, { signal: c.signal });
+            const next = await api<ProductionSnapshot>(url, { signal: c.signal });
             if (pending.current === c) {
                 setData(next);
                 setError('');
@@ -246,9 +198,8 @@ function FarmPanel({
             c?.abort();
         };
     }, [refresh, url]);
-    const production = data && 'overview' in data ? data : null;
+    const production = data;
     const devices = data?.devices ?? [],
-        tasks = data && 'tasks' in data ? data.tasks : [],
         live = !!data && !error;
     const online = devices.filter((d) => d.status === 'online').length,
         lit = devices.filter((d) => d.status === 'online' && d.screen_on === true).length;
@@ -283,7 +234,7 @@ function FarmPanel({
                         d={d}
                         live={live}
                         open={() => setOpenedId(d.device_id)}
-                        technical={development}
+                        technical={canDevelop}
                     />
                 ))}
             </section>
@@ -304,7 +255,7 @@ function FarmPanel({
     return (
         <div className="pf-page">
             <Head
-                title={development ? 'Разработка · PopTracker Farm' : 'Управление сбором · PopTracker Farm'}
+                title="Управление сбором · PopTracker Farm"
             />
             <header className="pf-top">
                 <div className="pf-top-inner">
@@ -331,122 +282,15 @@ function FarmPanel({
                 </div>
             </header>
             <main className="pf-main">
-                <div className={'pf-heading' + (development ? ' pf-heading-dev' : '')}>
-                    <div>
-                        <h1>{development ? 'Управление телефонами' : 'Управление сбором'}<span>.</span></h1>
-                        {development && <p>Устройства Android и очередь технических заданий.</p>}
-                    </div>
-                </div>
-                {canDevelop && (
-                    <div className="pf-modes" role="group" aria-label="Режим интерфейса">
-                        <button
-                            type="button"
-                            aria-pressed={!development}
-                            onClick={() => setMode('production')}
-                        >
-                            Production
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={development}
-                            onClick={() => setMode('development')}
-                        >
-                            Development
-                        </button>
-                    </div>
-                )}
+                <div className="pf-heading"><h1>Управление сбором<span>.</span></h1></div>
                 {error && (
                     <div role="alert" className="pf-notice pf-error">
                         <CircleAlert size={17} />
                         {error}
                     </div>
                 )}
-                {development ? (
-                    <>
-                        {deviceSection}
-                        <section className="pf-ledger">
-                            <div className="pf-ledger-head">
-                                <h2>
-                                    <ListChecks size={20} />
-                                    Последние задания
-                                </h2>
-                                <span>
-                                    <Clock3 size={14} />
-                                    {data ? 'Обновлено в ' + shortTime(data.sampled_at, true) : '—'}
-                                </span>
-                            </div>
-                            <div className="pf-scroll">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>Задание</th>
-                                            <th>Устройство</th>
-                                            <th>Статус</th>
-                                            <th>Создано</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {tasks.slice(0, all ? 20 : 6).map((t) => (
-                                            <tr key={t.task_id}>
-                                                <td title={t.task_id}>
-                                                    <span className="pf-task-name">
-                                                        <Layers3 size={15} />
-                                                        {taskName(t.type)}
-                                                    </span>
-                                                </td>
-                                                <td>
-                                                    {devices.find((d) => d.device_id === t.device_id)
-                                                        ?.display_name ??
-                                                        (t.device_id ? 'Устройство' : 'Общая очередь')}
-                                                </td>
-                                                <td>
-                                                    <span
-                                                        title={t.error_code ?? undefined}
-                                                        className={'pf-task-state s-' + t.status}
-                                                    >
-                                                        {t.status === 'succeeded' ? (
-                                                            <Check size={13} />
-                                                        ) : (
-                                                            <Activity size={13} />
-                                                        )}{' '}
-                                                        {taskStates[t.status] ?? t.status}
-                                                    </span>
-                                                </td>
-                                                <td title={t.created_at + ' UTC'}>
-                                                    {shortTime(t.created_at, true)}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                            {!tasks.length && (
-                                <p className="pf-empty">{data ? 'Заданий пока нет.' : 'Ожидание данных…'}</p>
-                            )}
-                            {tasks.length > 6 && (
-                                <button className="pf-more" onClick={() => setAll(!all)}>
-                                    {all ? 'Свернуть' : 'Показать ещё ' + (tasks.length - 6)}
-                                    <ChevronDown
-                                        size={15}
-                                        style={{ transform: all ? 'rotate(180deg)' : undefined }}
-                                    />
-                                </button>
-                            )}
-                        </section>
-                    </>
-                ) : (
-                    <CollectionPanel
-                        data={production}
-                        live={live}
-                        refresh={refresh}
-                        commandFilter={commandFilter}
-                        setCommandFilter={setCommandFilter}
-                        statusFilter={statusFilter}
-                        setStatusFilter={setStatusFilter}
-                    >
-                        {deviceSection}
-                    </CollectionPanel>
-                )}
+                {deviceSection}
+                <CollectionJournal devices={devices} />
             </main>
             {pendingCard && <PendingEnrollmentDialog key={pendingCard.device_id} entry={pendingCard} close={()=>setOpenedId(null)}/>}
             {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}

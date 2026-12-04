@@ -76,6 +76,79 @@ final class FarmDashboardController extends Controller
             ->header('Cache-Control','private, no-store');
     }
 
+    private function collectionStudioDetails(array $snapshot): array
+    {
+        $paths = array_values(array_filter(array_column(array_column($snapshot['rows'], 'details'), 'evidence')));
+        if (!$paths) { return $snapshot; }
+        sort($paths);
+        try {
+            $records = Cache::remember('farm:studio-journal:'.hash('sha256', implode('|', $paths)), 60, static fn () =>
+                \Illuminate\Support\Facades\DB::table('poptracker_studio_search_snapshots')->whereIn('evidence_path', $paths)
+                    ->get(['evidence_path', 'query', 'snapshot_key', 'window_start', 'window_end'])->keyBy('evidence_path')->all());
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return $snapshot;
+        }
+        foreach ($snapshot['rows'] as &$row) {
+            $record = $records[$row['details']['evidence'] ?? ''] ?? null;
+            if ($record) {
+                $row['details']['query'] = $record->query;
+                $row['details']['period'] = $record->window_start.' — '.$record->window_end;
+                $row['details']['snapshot_key'] = $record->snapshot_key;
+            }
+        }
+        unset($row);
+        return $snapshot;
+    }
+
+    public function collectionStream(Request $request): StreamedResponse
+    {
+        abort_unless(self::allowed($request), 403);
+        $query = $request->validate([
+            'days' => ['sometimes', 'integer', 'in:1,7'],
+            'device_id' => ['sometimes', 'uuid'],
+            'before' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $input = ['action' => 'collection_journal', 'days' => (int) ($query['days'] ?? 1)];
+        if (isset($query['device_id'])) { $input['device_id'] = strtolower($query['device_id']); }
+        if (isset($query['before'])) { $input['before'] = (int) $query['before']; }
+
+        $initial = $this->farm($request, $input);
+        $last = $request->header('Last-Event-ID', '');
+        return response()->stream(function () use ($request, $input, $initial, $last) {
+            echo "retry: 2000\n\n";
+            for ($tick = 0; $tick < 5; $tick++) {
+                if (connection_aborted()) { return; }
+                if ($tick === 0) {
+                    $data = $initial;
+                } else {
+                    usleep(2500000);
+                    if (connection_aborted()) { return; }
+                    try {
+                        $data = $this->farm($request, $input);
+                    } catch (\Throwable $e) {
+                        report($e);
+                        echo "event: interrupted\ndata: {}\n\n";
+                        if (ob_get_level() > 0) { ob_flush(); }
+                        flush();
+                        return;
+                    }
+                }
+                $json = json_encode($this->collectionStudioDetails($data), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                $id = hash('sha256', $json);
+                if ($id !== $last) {
+                    echo "id: {$id}\nevent: collection\ndata: {$json}\n\n";
+                    $last = $id;
+                } else {
+                    echo ": heartbeat\n\n";
+                }
+                if (ob_get_level() > 0) { ob_flush(); }
+                flush();
+            }
+        }, 200, ['Content-Type' => 'text/event-stream', 'Cache-Control' => 'private, no-store, no-transform',
+            'X-Accel-Buffering' => 'no']);
+    }
+
     public function deviceSessions(Request $request, string $device): StreamedResponse
     {
         abort_unless(self::allowed($request), 403);

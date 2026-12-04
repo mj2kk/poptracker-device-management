@@ -1,28 +1,21 @@
-import { Activity, ChartNoAxesColumnIncreasing, ChevronRight, Clock3, Globe2, History, LoaderCircle, MessagesSquare, Pause, Play, Radio, ScanSearch, Sparkles } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Activity, ChartNoAxesColumnIncreasing, ChevronRight, Globe2, MessagesSquare, Radio, ScanSearch, Sparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { base, FarmHttpError, post } from './farm-api';
 import type { Device } from './farm-api';
 import { CommandDialog } from './farm-command-dialog';
 import { FeedDialog, feedIntentKey, readFeedIntent } from './farm-feed-dialog';
 import type { FeedIntent, FeedSelection } from './farm-feed-dialog';
-import { commandLabels, displayCount, Help, RunList, states } from './farm-production-view';
+import { commandLabels, displayCount } from './farm-production-view';
 import type { CollectionCommand, Job, JobState } from './farm-production-view';
 
 export { commandLabels } from './farm-production-view';
-
-const metrics = [
-    { key: 'za_authors', label: 'Авторы из ЮАР', help: 'Авторы в базе, для которых проверка страны подтвердила ЮАР.' },
-    { key: 'geo_candidates', label: 'Авторы с неопределённой страной', help: 'Новые авторы, найденные в ленте. Их страна ещё ожидает проверки.' },
-    { key: 'videos', label: 'Видео в базе', help: 'Уникальные видео в каталоге и импортированной ленте. Повторно найденное видео учитывается один раз.' },
-] as const;
 
 const icons: Record<string, typeof Radio> = {
     IMPORT_FEED: Radio, VALIDATE_GEO: Globe2, DISCOVER_VIDEOS: ScanSearch,
     REFRESH_METRICS: ChartNoAxesColumnIncreasing, EVALUATE_VIDEO: Sparkles, COLLECT_COMMENTS: MessagesSquare,
 };
 
-type OverviewField = typeof metrics[number]['key'] | 'observations' | 'ai_selected' | 'commented_videos';
+type OverviewField = 'za_authors' | 'geo_candidates' | 'videos' | 'observations' | 'ai_selected' | 'commented_videos';
 export type ProductionSnapshot = {
     pending_enrollments?:import('./farm-enrollment-code').PendingEnrollment[];
     sampled_at: string; summary_at: string | null; devices: Device[];
@@ -32,107 +25,6 @@ export type ProductionSnapshot = {
     analytics: { available: boolean; reason: string | null; pending_targets: number | null; model: string | null };
     can_develop: boolean;
 };
-
-type CollectionProps = {
-    data: ProductionSnapshot | null;
-    live: boolean;
-    refresh: () => Promise<void>;
-    commandFilter: string;
-    setCommandFilter: (value: string) => void;
-    statusFilter: string;
-    setStatusFilter: (value: string) => void;
-    children: ReactNode;
-};
-
-export function CollectionPanel({
-    data,
-    live,
-    refresh,
-    commandFilter,
-    setCommandFilter,
-    statusFilter,
-    setStatusFilter,
-    children,
-}: CollectionProps) {
-    const [busy, setBusy] = useState<string | null>(null);
-    const [notice, setNotice] = useState('');
-    const lock = useRef(false);
-    const [historyOpen, setHistoryOpen] = useState(false);
-    const status = data?.status;
-    const jobs = (data?.jobs ?? []).filter(job => (!commandFilter || commandFilter === job.type) && (!statusFilter || statusFilter === job.status));
-    async function change(key: string, path: string, body: object, message: string) {
-        if (lock.current) return;
-        lock.current = true;
-        setBusy(key);
-        try { await post(base+'/production/'+path,body); setNotice(message); await refresh(); }
-        catch (e) { setNotice(e instanceof Error ? e.message : 'Не удалось изменить очередь.'); }
-        finally { lock.current=false; setBusy(null); }
-    }
-    function cancel(job: Job) { void change(job.id,'jobs/'+job.id+'/cancel',{},'Задание отменено.'); }
-    function showProblems(filter: JobState) {
-        setCommandFilter('');
-        setStatusFilter(filter);
-        setHistoryOpen(true);
-    }
-
-    let queueStatus = 'Получаем состояние…';
-    if (status) {
-        const parts = [];
-        if (status.paused) parts.push('Очередь на паузе');
-        if (status.running) parts.push('В работе · ' + displayCount(status.running));
-        if (status.pending) parts.push('Ожидают запуска · ' + displayCount(status.pending));
-        queueStatus = parts.join(' · ') || 'Очередь свободна';
-    }
-    return <div className="pf-collection">
-            {notice && <p role="status">{notice}</p>}
-            <section className="pf-summary" aria-label="Что в базе">
-                <h2>Что в базе</h2>
-                <div className="pf-summary-grid">{metrics.map((metric) => <article className="pf-stat" key={metric.key}>
-                    <div className="pf-stat-label">{metric.label}<Help label={metric.label} text={metric.help} /></div>
-                    <strong>{data?.overview[metric.key] != null ? displayCount(data.overview[metric.key]!) : '—'}</strong>
-                </article>)}</div>
-            </section>
-
-            <section className="pf-work" aria-label="Очередь заданий">
-                <div className="pf-work-bar">
-                    <div className="pf-work-state"><Clock3 size={19} aria-hidden="true" /><h2>{queueStatus}</h2></div>
-                    <div className="pf-work-controls">
-                        <button type="button" className="pf-btn" aria-expanded={historyOpen} aria-controls="pf-queue-history"
-                            onClick={() => setHistoryOpen(!historyOpen)}><History size={15} />История</button>
-                        <button type="button" className="pf-btn" disabled={!live || !status || busy !== null}
-                            onClick={() => void change('queue', 'queue', { paused: !status?.paused },
-                                status?.paused ? 'Очередь возобновлена.' : 'Очередь на паузе.')}>
-                            {busy === 'queue' ? <LoaderCircle size={14} className="pf-spin" /> : status?.paused ? <Play size={14} /> : <Pause size={14} />}
-                            {status?.paused ? 'Возобновить' : 'Приостановить'}
-                        </button>
-                    </div>
-                </div>
-                {(!!status?.failed || !!status?.blocked) && <div className="pf-work-alerts">
-                    {!!status?.failed && <button type="button" className="pf-more" onClick={() => showProblems('failed')}>
-                        Ошибок в истории · {displayCount(status.failed)}</button>}
-                    {!!status?.blocked && <button type="button" className="pf-more" onClick={() => showProblems('blocked')}>
-                        Заблокировано в истории · {displayCount(status.blocked)}</button>}
-                </div>}
-                {historyOpen && <div id="pf-queue-history" className="pf-work-history">
-                    <h3>История заданий</h3>
-                    <div className="pf-filters">
-                        <label>Команда<select value={commandFilter} onChange={(e) => setCommandFilter(e.target.value)}>
-                            <option value="">Все команды</option>
-                            {Object.entries(commandLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                        </select></label>
-                        <label>Статус<select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                            <option value="">Все статусы</option>
-                            {Object.entries(states).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                        </select></label>
-                    </div>
-                    {jobs.length ? <RunList key={commandFilter + '/' + statusFilter} jobs={jobs} devices={data?.devices ?? []} global busy={!live || busy !== null} cancel={cancel} />
-                        : <p className="pf-empty">{commandFilter || statusFilter ? 'Нет заданий с выбранными параметрами.' : 'Заданий пока нет.'}</p>}
-                </div>}
-            </section>
-            {children}
-        </div>;
-}
-
 
 export function ServerCommands({ data, device, live, refresh, onQueued, onProblem }: {
     data: ProductionSnapshot | null; device: Device; live: boolean; refresh: () => Promise<void>; onQueued: (message: string, id?: string) => void; onProblem:(message:string)=>void;
@@ -246,6 +138,12 @@ export function ServerCommands({ data, device, live, refresh, onQueued, onProble
 
     return (
         <div className="pf-server-commands">
+            {status && <button type="button" className="pf-btn" disabled={!live || busy !== null}
+                onClick={() => void change('queue','queue',{ paused: !status.paused },
+                    status.paused ? 'Очередь возобновлена.' : 'Очередь на паузе.')}>
+                {status.paused ? 'Возобновить очередь Farm' : 'Приостановить очередь Farm'}
+            </button>}
+            {!selection && notice && <p role="status">{notice.message}</p>}
             {command && <CommandDialog key={command.type} command={command} devices={data?.devices ?? []} icon={<Icon size={20} aria-hidden="true" />}
                 close={() => { setSelection(null); setNotice(null); }} action={launch} actionLabel={actionLabel}
                 disabledReason={unavailable} needsSource={needsGeoSource(command)} busy={busy !== null} offline={!live} notice={notice}
