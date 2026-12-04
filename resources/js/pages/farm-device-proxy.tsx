@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 import { api, base, FarmHttpError, writeJson } from './farm-api';
 import type { Device } from './farm-api';
 
-type Assignment = { proxy_id: string; host: string; port: number; username: string; ready: boolean };
+import { ProxyInspection, type AssignedProxy as Assignment } from './farm-proxy-inspection';
 
 export function DeviceProxyForm({ device, completed }: {
     device: Device; completed: (message: string) => void;
@@ -17,6 +17,7 @@ export function DeviceProxyForm({ device, completed }: {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [busy, setBusy] = useState(false);
+    const [editing, setEditing] = useState(false);
     const [confirmClear, setConfirmClear] = useState(false);
     const [error, setError] = useState('');
     const [needsReload, setNeedsReload] = useState(false);
@@ -27,6 +28,7 @@ export function DeviceProxyForm({ device, completed }: {
         let active = true;
         const timer = window.setTimeout(() => controller.abort(), 16000);
         setAssignment(undefined);
+        setEditing(false);
         setError('');
         setNeedsReload(false);
         setConfirmClear(false);
@@ -51,7 +53,7 @@ export function DeviceProxyForm({ device, completed }: {
 
     async function submit(event: FormEvent) {
         event.preventDefault();
-        if (pending.current || assignment === undefined || needsReload) return;
+        if (pending.current || assignment === undefined || needsReload || (assignment && !editing && !confirmClear)) return;
         pending.current = true;
         setBusy(true);
         setError('');
@@ -83,12 +85,15 @@ export function DeviceProxyForm({ device, completed }: {
         }
     }
 
-    return <section className="pf-proxy-form" aria-label="Настройки SOCKS5">
+    return <section className="pf-workspace-block pf-proxy-form" aria-label="Настройки SOCKS5">
+        <ProxyInspection key={String(revision)+':'+(assignment?.proxy_id ?? '')+':'+editing}
+            proxy={assignment} url={url} showFields={!editing && !confirmClear} disabled={busy || needsReload || confirmClear}
+            reload={() => setRevision(v => v + 1)} />
         {assignment === undefined && !error && <p role="status">Загружаем настройки…</p>}
         {assignment !== undefined && <form onSubmit={submit}>
             <p className="pf-proxy-status">{!assignment ? 'Прокси не назначен' : assignment.ready ? 'Подтверждён телефоном' : 'Нет свежего подтверждения от телефона'}</p>
             {confirmClear ? <p>Снять назначение {assignment?.host}:{assignment?.port} с этого телефона?</p> :
-                <fieldset disabled={busy || needsReload} className="pf-proxy-fields">
+                (!assignment || editing) && <fieldset disabled={busy || needsReload} className="pf-proxy-fields">
                     <label>Хост<input required maxLength={253} autoComplete="off" autoCapitalize="none" spellCheck={false}
                         placeholder="proxy.example.com" value={host} onChange={e => setHost(e.target.value)} /></label>
                     <label>Порт<input type="number" inputMode="numeric" required min={1} max={65535} step={1}
@@ -104,9 +109,13 @@ export function DeviceProxyForm({ device, completed }: {
                 {assignment && !confirmClear && <button type="button" className="pf-btn pf-proxy-remove" disabled={busy}
                     onClick={() => { setConfirmClear(true); setPassword(''); setError(''); }}><Trash2 size={15} />Удалить прокси</button>}
                 {confirmClear && <button type="button" className="pf-btn" disabled={busy} onClick={() => setConfirmClear(false)}>Отмена</button>}
+                {assignment && !confirmClear && !editing ? <button type="button" className="pf-btn" onClick={() => setEditing(true)}>Изменить</button> : <>
+                {assignment && editing && !confirmClear && <button type="button" className="pf-btn" disabled={busy} onClick={() => {
+                    setHost(assignment.host); setPort(String(assignment.port)); setUsername(assignment.username); setPassword(''); setEditing(false); setError('');
+                }}>Отмена</button>}
                 <button type="submit" className={'pf-btn ' + (confirmClear ? 'pf-proxy-danger' : 'pf-primary')} disabled={busy}>
                     {busy && <LoaderCircle size={16} className="pf-spin" />}{confirmClear ? 'Подтвердить удаление' : 'Сохранить'}
-                </button>
+                </button></>}
             </footer>}
         </form>}
         {error && <p className="pf-error-text" role="alert">{error}</p>}

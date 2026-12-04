@@ -8,7 +8,7 @@
  use App\Http\Controllers\LoanAuthExplorerController;
  use App\Http\Controllers\PopTrackerController;
  use Illuminate\Support\Facades\Route;
-@@ -39,6 +40,20 @@
+@@ -39,6 +40,21 @@
          resource_path('reports/poptracker-database-report.html'),
          ['Content-Type' => 'text/html; charset=UTF-8'],
      ))->name('poptracker.database-report');
@@ -21,6 +21,7 @@
 +    Route::get('/dashboard/phones/devices/{device}/sessions', [FarmDashboardController::class, 'deviceSessions'])->whereUuid('device')->name('farm.device.sessions');
 +    Route::get('/dashboard/phones/devices/{device}/proxy', [FarmDashboardController::class, 'deviceProxy'])->whereUuid('device')->name('farm.device.proxy');
 +    Route::match(['put', 'delete'], '/dashboard/phones/devices/{device}/proxy', [FarmDashboardController::class, 'updateDeviceProxy'])->whereUuid('device')->middleware('throttle:30,1')->name('farm.device.proxy.update');
++    Route::post('/dashboard/phones/devices/{device}/proxy/{operation}', [FarmDashboardController::class, 'inspectDeviceProxy'])->whereUuid('device')->whereIn('operation', ['reveal', 'check'])->middleware('throttle:30,1')->name('farm.device.proxy.inspect');
 +    Route::get('/dashboard/phones/production', [FarmDashboardController::class, 'production'])->name('farm.production');
 +    Route::post('/dashboard/phones/production/jobs', [FarmDashboardController::class, 'submit'])->middleware('throttle:30,1')->name('farm.production.submit');
 +    Route::post('/dashboard/phones/production/jobs/{id}/cancel', [FarmDashboardController::class, 'cancel'])->whereUuid('id')->middleware('throttle:30,1')->name('farm.production.cancel');

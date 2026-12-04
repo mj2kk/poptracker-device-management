@@ -1,4 +1,4 @@
-import { ClipboardList, Network, Smartphone, X } from 'lucide-react';
+import { ClipboardList, Smartphone, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, base, shortTime } from './farm-api';
 import type { Device } from './farm-api';
@@ -71,8 +71,7 @@ export function DeviceWorkspace({ device, onlineData, canDevelop, production, en
                 <h2>Повторная привязка Farm</h2>
                 <EnrollmentCode key={device.device_id} device={device.device_id} expiresAt={enrollmentExpiresAt} sampledAt={sampledAt}/>
             </section>}
-            <section className="pf-workspace-block"><h2><Network size={17}/>Прокси SOCKS5</h2>
-                <DeviceProxyForm device={device} completed={setNotice}/></section>
+            <DeviceProxyForm key={device.device_id} device={device} completed={setNotice}/>
         </> : <>
             <section className="pf-workspace-block pf-geo-block"><h2>Сбор региона авторов</h2>
                 <GeoRunLaunch control={snapshot?.geo_control} paused={!!(production??serverData)?.status.paused} offline={unavailable || device.status!=='online'} device={device.device_id}

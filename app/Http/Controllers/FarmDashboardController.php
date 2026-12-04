@@ -30,7 +30,7 @@ final class FarmDashboardController extends Controller
     private function farm(Request $request, array $input): array
     {
         abort_unless(self::allowed($request), 403);
-        $process = Process::timeout(14)->input(json_encode($input, JSON_THROW_ON_ERROR))
+        $process = Process::timeout($input['action'] === 'exit_check' ? 23 : 14)->input(json_encode($input, JSON_THROW_ON_ERROR))
             ->run(['/usr/bin/sudo', '-n', '-u', 'popfarm', '--', '/usr/bin/php', '/PopTracker Farm/server/bin/dashboard.php']);
         $data = json_decode($process->output(), true);
         if ($process->exitCode() === 2 && isset($data['status'])) {
@@ -125,6 +125,21 @@ final class FarmDashboardController extends Controller
     public function deviceProxy(Request $request, string $device): JsonResponse
     {
         return response()->json($this->farm($request, ['action' => 'exit_show', 'device_id' => strtolower($device)]));
+    }
+
+    public function inspectDeviceProxy(Request $request, string $device, string $operation): JsonResponse
+    {
+        abort_unless(self::allowed($request), 403);
+        abort_unless($request->isJson(), 415);
+        $version = $request->validate(['expected_proxy_id' => ['required', 'uuid']]);
+        $action = match ($operation) {
+            'reveal' => 'exit_reveal',
+            'check' => 'exit_check',
+            default => abort(404),
+        };
+        $result = $this->farm($request, ['action' => $action, 'device_id' => strtolower($device), ...$version]);
+
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     public function updateDeviceProxy(Request $request, string $device): JsonResponse

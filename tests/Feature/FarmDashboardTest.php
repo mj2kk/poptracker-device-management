@@ -11,6 +11,27 @@ use Tests\TestCase;
 
 class FarmDashboardTest extends TestCase
 {
+    public function test_proxy_inspection_is_scoped_to_operators_and_the_requested_assignment(): void
+    {
+        config(['farm.operator_ids' => '402', 'farm.developer_ids' => '']);
+        $device = (string) Str::uuid();
+        $version = (string) Str::uuid();
+        $url = "/dashboard/phones/devices/$device/proxy";
+        $request = ['expected_proxy_id' => $version];
+        Process::fake(fn () => Process::result(output: json_encode(['password' => 'test-only'])));
+        $this->postJson("$url/reveal", $request)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id' => 403]))->postJson("$url/check", $request)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id' => 402]))->postJson("$url/reveal", [])->assertUnprocessable();
+        Process::assertNothingRan();
+        $reply = $this->postJson("$url/reveal", $request)->assertOk()->assertExactJson(['password' => 'test-only']);
+        $this->assertStringContainsString('no-store', $reply->headers->get('Cache-Control'));
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) ===
+            ['action' => 'exit_reveal', 'device_id' => $device, 'expected_proxy_id' => $version]);
+        $this->postJson("$url/check", $request + ['host' => 'ignored.example'])->assertOk();
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) ===
+            ['action' => 'exit_check', 'device_id' => $device, 'expected_proxy_id' => $version]);
+    }
+
     public function test_enrollment_reveal_requires_technical_access_and_is_not_cached(): void
     {
         config(['farm.operator_ids'=>'401,402','farm.developer_ids'=>'402']);
