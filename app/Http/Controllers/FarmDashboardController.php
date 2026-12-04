@@ -78,6 +78,7 @@ final class FarmDashboardController extends Controller
 
     private function collectionStudioDetails(array $snapshot): array
     {
+        if (empty($snapshot['rows'])) { return $snapshot; }
         $paths = array_values(array_filter(array_column(array_column($snapshot['rows'], 'details'), 'evidence')));
         if (!$paths) { return $snapshot; }
         sort($paths);
@@ -104,15 +105,46 @@ final class FarmDashboardController extends Controller
         return $snapshot;
     }
 
+    public function collectionPage(Request $request): JsonResponse
+    {
+        abort_unless(self::allowed($request), 403);
+        $query = $request->validate([
+            'days' => ['sometimes','integer','in:1,7'],
+            'device_id' => ['sometimes',$request->query('device_id') === 'unassigned' ? 'in:unassigned' : 'uuid'],
+            'page' => ['sometimes','integer','between:1,10000000'],
+            'per_page' => ['sometimes','integer','in:10,20,50,100'],
+            'anchor' => ['required_with:as_of','integer','min:0'],
+            'as_of' => ['required_with:anchor','integer','min:1'],
+        ]);
+        $input = ['action'=>'collection_page','days'=>(int)($query['days']??1),
+            'page'=>(int)($query['page']??1),'per_page'=>(int)($query['per_page']??20)];
+        if (isset($query['device_id'])) { $input['device_id'] = strtolower($query['device_id']); }
+        if (isset($query['anchor'])) { $input += ['anchor'=>(int)$query['anchor'],'as_of'=>(int)$query['as_of']]; }
+        return response()->json($this->collectionStudioDetails($this->farm($request,$input)))
+            ->header('Cache-Control','private, no-store');
+    }
+
     public function collectionStream(Request $request): StreamedResponse
     {
         abort_unless(self::allowed($request), 403);
         $query = $request->validate([
             'days' => ['sometimes', 'integer', 'in:1,7'],
             'device_id' => ['sometimes', $request->query('device_id') === 'unassigned' ? 'in:unassigned' : 'uuid'],
+            'period' => ['sometimes','in:5m,15m,1h,today,7d,30d,month,custom'],
+            'zone' => ['required_with:period','timezone'],
+            'step' => ['sometimes','integer','in:0,300,900,3600,14400,86400'],
+            'from' => ['required_if:period,custom','date_format:Y-m-d','after_or_equal:1970-01-01'],
+            'to' => ['required_if:period,custom','date_format:Y-m-d','after_or_equal:from'],
             'before' => ['sometimes', 'integer', 'min:1'],
         ]);
         $input = ['action' => 'collection_journal', 'days' => (int) ($query['days'] ?? 1)];
+        if (isset($query['period'])) {
+            $input['chart'] = ['period'=>$query['period'],'zone'=>$query['zone'],'step'=>(int)($query['step']??0)];
+            if ($query['period']==='custom') {
+                abort_if($query['to'] > now($query['zone'])->format('Y-m-d'), 422);
+                $input['chart'] += ['from'=>$query['from'],'to'=>$query['to']];
+            }
+        }
         if (isset($query['device_id'])) { $input['device_id'] = strtolower($query['device_id']); }
         if (isset($query['before'])) { $input['before'] = (int) $query['before']; }
 

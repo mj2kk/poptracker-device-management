@@ -23,6 +23,26 @@ class FarmCollectionStreamTest extends TestCase
         Process::assertNothingRan();
     }
 
+    public function test_pages_validate_access_and_forward_the_fixed_snapshot(): void
+    {
+        config(['farm.operator_ids'=>'402']);
+        $url='/dashboard/phones/collection/rows';
+        Process::fake(fn () => Process::result(output: json_encode(['rows'=>[],'page'=>2,'total'=>51])));
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs(User::factory()->make(['id'=>403]))->getJson($url)->assertForbidden();
+        $this->actingAs(User::factory()->make(['id'=>402]))->getJson($url.'?page=0')->assertUnprocessable();
+        $this->getJson($url.'?per_page=500')->assertUnprocessable();
+        $this->getJson($url.'?anchor=7')->assertUnprocessable();
+        $this->getJson($url.'?as_of=77')->assertUnprocessable();
+        $this->getJson('/dashboard/phones/collection/stream?period=custom&zone=Europe%2FMadrid&from=2020-05-01&to=2020-04-30')->assertUnprocessable();
+        $this->getJson('/dashboard/phones/collection/stream?period=today&zone=bad')->assertUnprocessable();
+        Process::assertNothingRan();
+        $this->getJson($url.'?page=2&per_page=50&days=7&device_id=unassigned&anchor=7&as_of=77')
+            ->assertOk()->assertJsonPath('page',2);
+        Process::assertRan(fn (PendingProcess $p) => json_decode($p->input,true) ===
+            ['action'=>'collection_page','days'=>7,'page'=>2,'per_page'=>50,'device_id'=>'unassigned','anchor'=>7,'as_of'=>77]);
+    }
+
     public function test_stream_delivers_changed_stats_and_links_the_completed_studio_observation(): void
     {
         $directory = sys_get_temp_dir().'/farm-journal-cache-'.bin2hex(random_bytes(8));
