@@ -109,7 +109,7 @@ final class FarmDashboardController extends Controller
         abort_unless(self::allowed($request), 403);
         $query = $request->validate([
             'days' => ['sometimes', 'integer', 'in:1,7'],
-            'device_id' => ['sometimes', 'uuid'],
+            'device_id' => ['sometimes', $request->query('device_id') === 'unassigned' ? 'in:unassigned' : 'uuid'],
             'before' => ['sometimes', 'integer', 'min:1'],
         ]);
         $input = ['action' => 'collection_journal', 'days' => (int) ($query['days'] ?? 1)];
