@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
@@ -24,7 +25,10 @@ class FarmCollectionStreamTest extends TestCase
 
     public function test_stream_delivers_changed_stats_and_links_the_completed_studio_observation(): void
     {
-        config(['farm.operator_ids' => '402', 'cache.default' => 'array']);
+        $directory = sys_get_temp_dir().'/farm-journal-cache-'.bin2hex(random_bytes(8));
+        config(['farm.operator_ids' => '402', 'cache.default' => 'file', 'cache.stores.file.path' => $directory,
+            'cache.serializable_classes' => false]);
+        $this->beforeApplicationDestroyed(static fn () => File::deleteDirectory($directory));
         $lookup = \Mockery::mock(\Illuminate\Database\Query\Builder::class);
         DB::shouldReceive('table')->once()->with('poptracker_studio_search_snapshots')->andReturn($lookup);
         $lookup->shouldReceive('whereIn')->with('evidence_path', ['fixture/path'])->andReturnSelf();
@@ -43,7 +47,7 @@ class FarmCollectionStreamTest extends TestCase
         $body = $response->streamedContent();
         $this->assertSame(2, substr_count($body, 'event: collection'));
         $this->assertStringContainsString('"ok":2', $body);
-        $this->assertStringContainsString('Fixture topic', $body);
+        $this->assertSame(2, substr_count($body, 'Fixture topic'));
         $this->assertStringContainsString(': heartbeat', $body);
         Process::assertRan(fn (PendingProcess $p) => json_decode($p->input, true) ===
             ['action'=>'collection_journal','days'=>7,'before'=>8]);

@@ -289,8 +289,7 @@ export default function FarmDashboard({ canDevelop = false }: { canDevelop?: boo
                         {error}
                     </div>
                 )}
-                {deviceSection}
-                <CollectionJournal devices={devices} />
+                <CollectionJournal devices={devices}>{deviceSection}</CollectionJournal>
             </main>
             {pendingCard && <PendingEnrollmentDialog key={pendingCard.device_id} entry={pendingCard} close={()=>setOpenedId(null)}/>}
             {devices.filter(d => d.device_id === openedId).map(d => <DeviceWorkspace key={d.device_id}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { base } from '../pages/farm-api';
 import type { Device } from '../pages/farm-api';
 import './farm-collection-journal.css';
@@ -55,15 +56,10 @@ function Timeline({ buckets, days }: { buckets: Snapshot['buckets']; days: numbe
     </figure>;
 }
 
-function JournalFeed({ days, device, before, previous, older, hasPrevious }: {
-    days: number; device: string; before: string; previous: () => void; older: (id: string) => void; hasPrevious: boolean;
-}) {
-    const [data, setData] = useState<Snapshot | null>(null);
-    const [state, setState] = useState<'connecting' | 'live' | 'retry'>('connecting');
+type FeedState = { query: string; data: Snapshot | null; state: 'connecting' | 'live' | 'retry' };
+function useCollectionStream(query: string) {
+    const [feed, setFeed] = useState<FeedState>({ query, data: null, state: 'connecting' });
     useEffect(() => {
-        const query = new URLSearchParams({ days: String(days) });
-        if (device) query.set('device_id', device);
-        if (before) query.set('before', before);
         let stream: EventSource | null = null;
         let reconnect: number | undefined;
         let delayedStatus: number | undefined;
@@ -79,82 +75,110 @@ function JournalFeed({ days, device, before, previous, older, hasPrevious }: {
             if (document.hidden) return;
             const source = new EventSource(base + '/collection/stream?' + query);
             stream = source;
-            const connected = () => { window.clearTimeout(delayedStatus); delayedStatus = undefined; setState('live'); };
+            function update(state: FeedState['state'], data?: Snapshot) {
+                if (stream !== source) return;
+                setFeed(previous => {
+                    const snapshot = data ?? (previous.query === query ? previous.data : null);
+                    return { query, data: snapshot, state: state === 'live' && !snapshot ? 'connecting' : state };
+                });
+            }
+            const connected = () => {
+                window.clearTimeout(delayedStatus);
+                delayedStatus = undefined;
+                update('live');
+            };
             source.onopen = connected;
             source.onerror = () => {
-                if (delayedStatus === undefined) delayedStatus = window.setTimeout(() => setState('retry'), 4500);
+                if (stream !== source) return;
+                if (delayedStatus === undefined) delayedStatus = window.setTimeout(() => update('retry'), 4500);
                 if (source.readyState === EventSource.CLOSED) {
-                    setState('retry');
+                    update('retry');
                     reconnect = window.setTimeout(open, 3000);
                 }
             };
-            source.addEventListener('interrupted', () => setState('retry'));
+            source.addEventListener('interrupted', () => update('retry'));
             source.addEventListener('collection', (event: MessageEvent<string>) => {
-                try { setData(JSON.parse(event.data) as Snapshot); connected(); }
-                catch { stop(); setState('retry'); reconnect = window.setTimeout(open, 3000); }
+                if (stream !== source) return;
+                try {
+                    const snapshot = JSON.parse(event.data) as Snapshot;
+                    window.clearTimeout(delayedStatus);
+                    delayedStatus = undefined;
+                    update('live', snapshot);
+                } catch {
+                    update('retry');
+                    stop();
+                    reconnect = window.setTimeout(open, 3000);
+                }
             });
         }
         open();
         document.addEventListener('visibilitychange', open);
         return () => { stop(); document.removeEventListener('visibilitychange', open); };
-    }, [days, device, before]);
-
-    return <>
-        <p className="pf-journal-live" data-state={state} role="status">{state === 'live' ? 'Поток подключён'
-            : state === 'retry' ? 'Связь прервана · переподключение' : 'Подключение к журналу…'}</p>
-        {data && <>
-            <div className="pf-journal-counts">
-                <strong>Всего <b>{total(data.totals).toLocaleString('ru-RU')}</b></strong>
-                {statuses.map(s => <span key={s}><i data-outcome={s} />{outcomes[s]} <b>{data.totals[s].toLocaleString('ru-RU')}</b></span>)}
-            </div>
-            <Timeline buckets={data.buckets} days={days} />
-            {data.phones.length > 0 && <figure className="pf-journal-phones">
-                <figcaption>Операции по телефонам</figcaption><ul>{data.phones.map(phone => <li key={phone.device_id ?? 'unknown'}>
-                    <span>{phone.display_name ?? phone.device_id ?? 'Телефон не указан'}</span>
-                    <span className="pf-volume"><i style={{width: (phone.n / data.phones[0].n * 100) + '%'}} /></span>
-                    <b>{phone.n.toLocaleString('ru-RU')}</b>
-                </li>)}</ul>
-            </figure>}
-            <h3>Журнал операций</h3>
-            {data.rows.length > 0 ? <div className="pf-journal-scroll"><table>
-                <thead><tr><th>Время, UTC</th><th>Телефон</th><th>Операция и данные</th><th>Результат</th></tr></thead>
-                <tbody>{data.rows.map(row => <tr key={row.id}>
-                    <td>{stamp(row.finished_at)}</td>
-                    <td title={row.device_id ?? undefined}>{row.display_name ?? row.device_id ?? 'Телефон не указан'}</td>
-                    <td><details><summary>{operations[row.operation] ?? row.operation}</summary><dl>
-                        {row.started_at && <><dt>Начало, UTC</dt><dd>{stamp(row.started_at)}</dd></>}
-                        <dt>ID события</dt><dd>{row.event_id}</dd>
-                        {row.task_id && <><dt>ID задания</dt><dd>{row.task_id}</dd></>}
-                        {row.job_id && <><dt>ID запуска задания</dt><dd>{row.job_id}</dd></>}
-                        {Object.entries(row.details).map(([key, value]) => <div key={key}>
-                            <dt>{details[key] ?? key}</dt><dd>{Array.isArray(value) ? value.join(', ') : value}</dd>
-                        </div>)}
-                    </dl></details></td>
-                    <td><span className="pf-journal-outcome"><i data-outcome={row.outcome} />{outcomes[row.outcome]}</span></td>
-                </tr>)}</tbody>
-            </table></div> : <p className="pf-empty">За этот период операций {hasPrevious ? 'на этой странице ' : ''}нет.</p>}
-            {(data.more || hasPrevious) && <nav aria-label="Страницы журнала" className="pf-journal-paging">
-                {hasPrevious && <button className="pf-btn" onClick={previous}>Новее</button>}
-                {data.more && <button className="pf-btn" onClick={() => older(data.rows[data.rows.length-1].id)}>Старее</button>}
-            </nav>}
-        </>}
-    </>;
+    }, [query]);
+    return feed.query === query ? feed : { data: null, state: 'connecting' as const };
 }
 
-export function CollectionJournal({ devices }: { devices: Device[] }) {
+export function CollectionJournal({ devices, children }: { devices: Device[]; children: ReactNode }) {
     const [days, setDays] = useState(1);
     const [device, setDevice] = useState('');
     const [pages, setPages] = useState<string[]>(['']);
     const before = pages[pages.length-1];
-    return <section className="pf-journal" aria-label="Статистика сбора">
-        <div className="pf-journal-head"><h2>Статистика сбора</h2><div className="pf-filters">
-            <label>Период<select aria-label="Период" value={days} onChange={e => { setDays(Number(e.target.value)); setPages(['']); }}>
-                <option value="1">24 часа</option><option value="7">7 дней</option></select></label>
-            <label>Телефон<select aria-label="Телефон" value={device} onChange={e => { setDevice(e.target.value); setPages(['']); }}>
-                <option value="">Все телефоны</option>{devices.map(d => <option value={d.device_id} key={d.device_id}>{d.display_name}</option>)}
-            </select></label>
-        </div></div>
-        <JournalFeed key={[days, device, before].join('/')} days={days} device={device} before={before} hasPrevious={pages.length > 1}
-            previous={() => setPages(p => p.slice(0,-1))} older={id => setPages(p => [...p,id])} />
-    </section>;
+    const query = new URLSearchParams({ days: String(days) });
+    if (device) query.set('device_id', device);
+    if (before) query.set('before', before);
+    const { data, state } = useCollectionStream(query.toString());
+    return <>
+        <section className="pf-journal" aria-label="Статистика сбора">
+            <div className="pf-journal-head"><h2>Статистика сбора</h2><div className="pf-filters">
+                <label>Период<select aria-label="Период" value={days} onChange={e => { setDays(Number(e.target.value)); setPages(['']); }}>
+                    <option value="1">24 часа</option><option value="7">7 дней</option></select></label>
+                <label>Телефон<select aria-label="Телефон" value={device} onChange={e => { setDevice(e.target.value); setPages(['']); }}>
+                    <option value="">Все телефоны</option>{devices.map(d => <option value={d.device_id} key={d.device_id}>{d.display_name}</option>)}
+                </select></label>
+            </div></div>
+            <p className="pf-journal-live" data-state={state} role="status">{state === 'live' ? 'Поток подключён'
+                : state === 'retry' ? 'Связь прервана · переподключение' : 'Подключение к журналу…'}</p>
+            {data && <>
+                <div className="pf-journal-counts">
+                    <strong>Всего <b>{total(data.totals).toLocaleString('ru-RU')}</b></strong>
+                    {statuses.map(s => <span key={s}><i data-outcome={s} />{outcomes[s]} <b>{data.totals[s].toLocaleString('ru-RU')}</b></span>)}
+                </div>
+                <Timeline buckets={data.buckets} days={days} />
+                {data.phones.length > 0 && <figure className="pf-journal-phones">
+                    <figcaption>Операции по телефонам</figcaption><ul>{data.phones.map(phone => <li key={phone.device_id ?? 'unknown'}>
+                        <span>{phone.display_name ?? phone.device_id ?? 'Телефон не указан'}</span>
+                        <span className="pf-volume"><i style={{width: (phone.n / data.phones[0].n * 100) + '%'}} /></span>
+                        <b>{phone.n.toLocaleString('ru-RU')}</b>
+                    </li>)}</ul>
+                </figure>}
+            </>}
+        </section>
+        {children}
+        <section className="pf-journal" aria-label="Журнал операций">
+            <h2>Журнал операций</h2>
+            {data && <>
+                {data.rows.length > 0 ? <div className="pf-journal-scroll"><table>
+                    <thead><tr><th>Время, UTC</th><th>Телефон</th><th>Операция и данные</th><th>Результат</th></tr></thead>
+                    <tbody>{data.rows.map(row => <tr key={row.id}>
+                        <td>{stamp(row.finished_at)}</td>
+                        <td title={row.device_id ?? undefined}>{row.display_name ?? row.device_id ?? 'Телефон не указан'}</td>
+                        <td><details><summary>{operations[row.operation] ?? row.operation}</summary><dl>
+                            {row.started_at && <><dt>Начало, UTC</dt><dd>{stamp(row.started_at)}</dd></>}
+                            <dt>ID события</dt><dd>{row.event_id}</dd>
+                            {row.task_id && <><dt>ID задания</dt><dd>{row.task_id}</dd></>}
+                            {row.job_id && <><dt>ID запуска задания</dt><dd>{row.job_id}</dd></>}
+                            {Object.entries(row.details).map(([key, value]) => <div key={key}>
+                                <dt>{details[key] ?? key}</dt><dd>{Array.isArray(value) ? value.join(', ') : value}</dd>
+                            </div>)}
+                        </dl></details></td>
+                        <td><span className="pf-journal-outcome"><i data-outcome={row.outcome} />{outcomes[row.outcome]}</span></td>
+                    </tr>)}</tbody>
+                </table></div> : <p className="pf-empty">За этот период операций {pages.length > 1 ? 'на этой странице ' : ''}нет.</p>}
+                {(data.more || pages.length > 1) && <nav aria-label="Страницы журнала" className="pf-journal-paging">
+                    {pages.length > 1 && <button className="pf-btn" onClick={() => setPages(p => p.slice(0,-1))}>Новее</button>}
+                    {data.more && <button className="pf-btn" onClick={() => setPages(p => [...p,data.rows[data.rows.length-1].id])}>Старее</button>}
+                </nav>}
+            </>}
+        </section>
+    </>;
 }

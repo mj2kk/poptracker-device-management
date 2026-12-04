@@ -82,9 +82,14 @@ final class FarmDashboardController extends Controller
         if (!$paths) { return $snapshot; }
         sort($paths);
         try {
-            $records = Cache::remember('farm:studio-journal:'.hash('sha256', implode('|', $paths)), 60, static fn () =>
+            $records = Cache::remember('farm:studio-journal:v2:'.hash('sha256', implode('|', $paths)), 60, static fn () =>
                 \Illuminate\Support\Facades\DB::table('poptracker_studio_search_snapshots')->whereIn('evidence_path', $paths)
-                    ->get(['evidence_path', 'query', 'snapshot_key', 'window_start', 'window_end'])->keyBy('evidence_path')->all());
+                    ->get(['evidence_path', 'query', 'snapshot_key', 'window_start', 'window_end'])
+                    ->mapWithKeys(static fn (object $record) => [$record->evidence_path => [
+                        'query' => $record->query,
+                        'period' => $record->window_start.' — '.$record->window_end,
+                        'snapshot_key' => $record->snapshot_key,
+                    ]])->all());
         } catch (\Illuminate\Database\QueryException $e) {
             report($e);
             return $snapshot;
@@ -92,9 +97,7 @@ final class FarmDashboardController extends Controller
         foreach ($snapshot['rows'] as &$row) {
             $record = $records[$row['details']['evidence'] ?? ''] ?? null;
             if ($record) {
-                $row['details']['query'] = $record->query;
-                $row['details']['period'] = $record->window_start.' — '.$record->window_end;
-                $row['details']['snapshot_key'] = $record->snapshot_key;
+                $row['details'] = [...$row['details'], ...$record];
             }
         }
         unset($row);
