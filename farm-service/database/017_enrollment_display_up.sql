@@ -1,0 +1,1 @@
+ALTER TABLE enrollment_codes ADD COLUMN display_nonce BINARY(16) NULL, ALGORITHM=INSTANT;

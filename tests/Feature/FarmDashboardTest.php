@@ -158,7 +158,7 @@ class FarmDashboardTest extends TestCase
 
     public function test_guest_must_sign_in_for_both_collection_and_technical_operations(): void
     {
-        $this->get('/dashboard/phones')->assertRedirect('/');
+        $this->get('/dashboard/phones')->assertRedirect(route('login'));
         $this->getJson('/dashboard/phones/production')->assertUnauthorized();
         $this->postJson('/dashboard/phones/production/jobs')->assertUnauthorized();
         $this->postJson('/dashboard/phones/production/evaluations')->assertUnauthorized();
@@ -173,7 +173,7 @@ class FarmDashboardTest extends TestCase
         config(['farm.operator_ids' => '401', 'farm.developer_ids' => '402']);
         $this->actingAs(User::factory()->make(['id' => 402]));
 
-        $this->get('/dashboard')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->where('farmOperator', false));
+        $this->get('/dashboard')->assertRedirect('/dashboard/phones');
         $this->get('/dashboard/phones')->assertForbidden();
         $this->getJson('/dashboard/phones/production')->assertForbidden();
         $this->postJson('/dashboard/phones/production/jobs', ['type' => 'IMPORT_FEED'])->assertForbidden();
@@ -189,7 +189,7 @@ class FarmDashboardTest extends TestCase
         config(['farm.operator_ids' => '401, 402', 'farm.developer_ids' => '401']);
         $this->actingAs(User::factory()->make(['id' => 402]));
 
-        $this->get('/dashboard')->assertInertia(fn (AssertableInertia $page) => $page->where('farmOperator', true));
+        $this->get('/dashboard')->assertRedirect('/dashboard/phones');
         $this->get('/dashboard/phones')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('farm-dashboard')->where('canDevelop', false));
         $this->getJson('/dashboard/phones/snapshot')->assertForbidden();
         $this->postJson('/dashboard/phones/tasks', ['target' => 'any', 'type' => 'PING', 'payload' => []])->assertForbidden();
